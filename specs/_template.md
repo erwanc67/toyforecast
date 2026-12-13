@@ -2,6 +2,8 @@
 
 - Statut : brouillon | validée | terminée (exp <exp_id>)
 - Notes utilisées : `notes/<sujet>.md` (ou « aucune — justification »)
+- Programme : `programmes/<slug>/plan.md`, cycle C<n> (ou « hors programme »)
+- Affirmations visées et niveau de preuve fourni (L / B / A) : ...
 - Demande d'origine (bullet points de l'utilisateur, recopiés tels quels) :
   - ...
 

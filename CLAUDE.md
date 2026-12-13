@@ -22,5 +22,10 @@ comprendre → spécifier → construire → vérifier → expérimenter → cap
 4. Ne jamais inventer une référence, une API ou un résultat. Ce qui n'est pas vérifié est marqué « à vérifier ».
 5. Ne jamais déclarer une tâche terminée si un test ou un critère d'acceptation échoue.
 6. Consigner dans `CHANGELOG.md` ce qui a été fait, ce qui a échoué et pourquoi.
-7. Git : travailler sur `feat/<slug>`, committer et pousser chaque étape validée, ouvrir une PR.
+7. Git : travailler sur la **branche de travail** — dans une session cloud, la branche attribuée par la session
+   (souvent `claude/…`) ; en local, `feat/<slug>`. Committer et pousser chaque étape validée, ouvrir une PR vers `main`.
    Jamais de push vers `main`, de push forcé ni de merge : le merge est la décision de l'utilisateur.
+
+## Point d'entrée
+- Demande large ou en texte libre → `/programme <demande>` (découpage en cycles, examen méthodologique, plan).
+- Tâche déjà bien délimitée → `/research`, `/spec`, `/pipeline`, `/analyse` directement.

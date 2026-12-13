@@ -7,11 +7,17 @@ Exécution **locale sur CPU** ; un cluster GPU pourra être branché plus tard s
 
 | Phase | Commande | Qui travaille | Ta validation |
 |---|---|---|---|
+| Piloter (programme) | `/programme <demande en texte libre>` puis `/programme continuer <slug>` | session principale (chef de projet) → examen méthodologique, questions, `programmes/<slug>/plan.md` ; `reviewer-programme` relit le plan | **accepter ou refuser chaque correction, répondre aux questions, valider le plan** |
 | Comprendre | `/research <sujet>` | `doc-libs`, `litterature`, `cartographe` en parallèle → `notes/<sujet>.md` | relire « Incertain / à vérifier » |
 | Spécifier | `/spec <bullet points>` | session principale (te pose ses questions) → `specs/<slug>.md` | **valider spec + protocole** |
 | Construire / Vérifier | `/pipeline specs/<slug>.md` | `implementer` → contrôles → `reviewer-spec` → `reviewer-methodo` ∥ `reviewer-code` (≥ 80/100, ≤ 3 tours) | trancher si escalade |
 | Expérimenter | (dans `/pipeline`) | runner `python -m toyforecast.run_experiment` → `results/<exp_id>/` + registre | **accord avant l'expérience complète** |
 | Capitaliser | `/analyse <exp_id>` | `analyste` → `reports/<exp_id>.md` | **interprétation, CHANGELOG, merge** |
+
+`/programme` s'utilise pour toute demande plus large qu'une tâche : il découpe en cycles, pré-rédige les inputs
+de chaque commande et tient le plan à jour d'une session à l'autre (une session par cycle conseillée).
+Les affirmations sont rattachées à un niveau de preuve (L littérature, B benchmark de systèmes, A ablation contrôlée,
+voir `.claude/rules/methodo.md`).
 
 ## Garde-fous automatiques (hooks, pas des agents)
 - Après chaque fichier modifié : `ruff` (`.claude/hooks/post_edit.py`).
