@@ -7,7 +7,22 @@ description: Phases « Construire », « Vérifier » et « Expérimenter » —
 
 ## Préconditions
 - La spec porte `Statut : validée`. Sinon : stop, renvoyer vers `/spec`.
-- Créer la branche `feat/<slug>` depuis `main` avant toute modification.
+- Mettre `main` à jour (`git switch main && git pull --ff-only`), puis créer la branche :
+  `git switch -c feat/<slug>`. Si la branche existe déjà, la reprendre au lieu d'en créer une autre.
+
+## Règles git (non négociables)
+- On ne travaille, ne committe et ne pousse **que** sur `feat/<slug>`. Jamais de push vers `main`, jamais de push forcé,
+  jamais de `gh pr merge` : le merge est la décision de l'utilisateur. Le hook `.claude/hooks/guard_git.py` bloque ces commandes.
+- Un commit = une tâche validée par les reviewers (ou une expérience). Jamais de commit avec des tests qui échouent.
+- Format du message :
+  ```
+  T<n>: <titre court> (spec specs/<slug>.md)
+
+  Critères : T<n>-CA1 ✅, T<n>-CA2 ✅ …
+  Reviews : spec <s>/100 · méthodo <m>/100 · code <c>/100 · tours : <k>
+  ```
+  suivi des lignes d'attribution demandées par la session, s'il y en a.
+- Pousser après chaque commit : `git push -u origin feat/<slug>`, pour que l'utilisateur suive l'avancement sur GitHub.
 
 ## Pour chaque tâche T1, T2… (dans l'ordre)
 1. **Implémentation** : déléguer à `implementer` (spec + identifiant de tâche). S'il répond BLOQUÉ : poser sa question
@@ -20,7 +35,7 @@ description: Phases « Construire », « Vérifier » et « Expérimenter » —
    Sinon, renvoyer les rapports à `implementer` et recommencer à l'étape 2.
    **Au plus 3 tours** par tâche : au-delà, s'arrêter et soumettre les rapports à l'utilisateur pour décision.
    Toute « ambiguïté de spec » arrête la boucle : poser la question à l'utilisateur.
-6. **Commit** sur la branche : `T<n>: <titre> (spec specs/<slug>.md)`.
+6. **Commit et push** sur la branche, au format ci-dessus.
 
 ## Avant de déclarer la construction terminée
 Se poser explicitement, et répondre par écrit :
@@ -33,8 +48,18 @@ Si une réponse est non : ce n'est pas terminé.
 1. Créer `configs/<slug>.json` tel que décrit dans la spec, le committer.
 2. Montrer la config et la durée estimée à l'utilisateur et **demander l'accord** pour lancer l'expérience complète.
 3. Lancer `python -m toyforecast.run_experiment configs/<slug>.json`, puis committer `results/<exp_id>/`
-   et `experiments/registry.csv`.
+   et `experiments/registry.csv` (message : `EXP <exp_id>: <slug> (spec specs/<slug>.md)`) et pousser.
 4. Proposer `/analyse <exp_id>`.
 
+## Pull request
+Une fois toutes les tâches validées (et l'expérience faite si la spec en prévoit une) :
+1. Ouvrir la PR vers `main` : `gh pr create --base main --head feat/<slug> --title "<titre de la spec>" --body-file <fichier>`,
+   avec un corps qui suit `.github/pull_request_template.md` (spec, tableau des tâches et scores, critères ✅/❌,
+   exp_id et chiffres clés copiés depuis `results/`, points ouverts, ce que l'utilisateur doit vérifier).
+   Si `gh` n'est pas disponible, donner à l'utilisateur le lien `https://github.com/<owner>/<repo>/compare/main...feat/<slug>`
+   et le corps de PR prêt à coller.
+2. Si `/analyse` est lancée ensuite, ses commits (rapport, CHANGELOG) vont sur la même branche et complètent la PR.
+3. Ne jamais merger. Annoncer : « PR ouverte, à relire et merger par toi ».
+
 ## Rendu final
-Tableau des tâches (scores des 3 reviewers, nombre de tours), critères ✅/❌, exp_id, points ouverts.
+Lien de la PR, tableau des tâches (scores des 3 reviewers, nombre de tours), critères ✅/❌, exp_id, points ouverts.
