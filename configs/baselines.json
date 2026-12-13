@@ -1,0 +1,8 @@
+{
+  "name": "baselines",
+  "spec": "",
+  "description": "Référence : baselines sur 120 jours, 5 seeds.",
+  "seeds": [0, 1, 2, 3, 4],
+  "n_days": 120,
+  "models": null
+}

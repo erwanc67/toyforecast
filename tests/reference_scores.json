@@ -1,0 +1,26 @@
+{
+  "seed=42,n_days=120": {
+    "persistence_J-1": {
+      "MAE": 0.0611,
+      "RMSE": 0.0806,
+      "nMAE": 0.1197
+    },
+    "weekly_naive_J-7": {
+      "MAE": 0.0605,
+      "RMSE": 0.0799,
+      "nMAE": 0.1185
+    }
+  },
+  "seed=7,n_days=60": {
+    "persistence_J-1": {
+      "MAE": 0.066,
+      "RMSE": 0.0899,
+      "nMAE": 0.1302
+    },
+    "weekly_naive_J-7": {
+      "MAE": 0.0635,
+      "RMSE": 0.0879,
+      "nMAE": 0.1252
+    }
+  }
+}

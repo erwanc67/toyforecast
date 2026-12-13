@@ -1,23 +1,22 @@
 ---
 name: spec
-description: Transforme quelques bullet points de l'utilisateur en spécification complète et validée dans specs/, en posant des questions plutôt qu'en devinant. À utiliser au début de toute nouvelle tâche de code.
+description: Phase « Spécifier » — transforme les bullet points de l'utilisateur (et les notes de /research) en spec complète avec hypothèse, protocole et tâches testables, en posant des questions plutôt qu'en devinant. À utiliser avant tout code.
 ---
 
-# /spec — des bullet points à une spec validée
-
-Tu reçois une demande courte (bullet points). Ton rôle n'est PAS de coder : tu produis une spec.
+# /spec <bullet points>
 
 ## Étapes
-1. **Lire le contexte** : `CLAUDE.md`, puis les fichiers de `src/` et `tests/` concernés par la demande.
-2. **Lister les trous** : tout ce qui manque pour qu'un autre agent implémente sans deviner
-   (formules exactes, paramètres et valeurs par défaut, entrées/sorties, cas limites, effet sur le benchmark, tests attendus).
-3. **Poser les questions** à l'utilisateur, en un seul lot, regroupées et numérotées (5 max ; propose une valeur par défaut raisonnable pour chacune).
+1. **Lire** `CLAUDE.md`, `.claude/rules/`, les notes pertinentes de `notes/` et les fichiers concernés.
+   Si la tâche touche une librairie ou une méthode non couverte par une note, propose d'abord `/research`.
+2. **Lister les trous** : tout ce qui manquerait à un autre agent pour implémenter et évaluer sans deviner
+   (formules, paramètres et défauts, données, splits, baselines, métriques, seeds, durée, cas limites).
+3. **Questionner** l'utilisateur en un seul lot numéroté (6 questions max), chacune avec une valeur par défaut proposée.
    Attendre les réponses. Ne jamais combler un trou en silence.
-4. **Rédiger la spec** dans `specs/<slug>.md` en suivant exactement `specs/_template.md`.
-   Tout ce que tu n'as pas fait confirmer va dans « Hypothèses ».
-   Chaque critère d'acceptation doit être vérifiable par une commande ou une lecture précise du code.
-5. **Montrer la spec** à l'utilisateur (résumé + chemin) et demander validation.
-   Si validée, passer `Statut : validée`. Proposer ensuite : « Lance `/pipeline specs/<slug>.md` ».
+4. **Rédiger** `specs/<slug>.md` selon `specs/_template.md`. Découper en tâches T1, T2… chacune implémentable et testable
+   seule, avec ses propres critères d'acceptation vérifiables par une commande. Tout ce qui n'est pas confirmé va dans
+   « Hypothèses ». Écrire la config d'expérience prévue (`configs/<slug>.json`) dans la spec, sans créer le fichier.
+5. **Présenter** à l'utilisateur : hypothèse, protocole, liste des tâches, hypothèses non confirmées, durée estimée.
+   Demander validation explicite. Si validée : `Statut : validée` puis proposer `/pipeline specs/<slug>.md`.
 
 ## Interdits
 - Modifier des fichiers hors de `specs/`.

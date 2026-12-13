@@ -1,35 +1,47 @@
 # Spec : <titre court>
 
-- Statut : brouillon | validée
+- Statut : brouillon | validée | terminée (exp <exp_id>)
+- Notes utilisées : `notes/<sujet>.md` (ou « aucune — justification »)
 - Demande d'origine (bullet points de l'utilisateur, recopiés tels quels) :
   - ...
 
-## Objectif
-Une ou deux phrases : ce qui doit exister à la fin et pourquoi.
+## 1. Hypothèse
+Ce qu'on cherche à montrer ou à mesurer, en une ou deux phrases falsifiables.
 
-## Questions posées et réponses
-| Question | Réponse de l'utilisateur |
-|---|---|
-| ... | ... |
+## 2. Questions posées et réponses
+| # | Question | Réponse de l'utilisateur |
+|---|---|---|
 
-## Hypothèses (à valider explicitement)
+## 3. Hypothèses non confirmées (à valider explicitement)
 - H1 : ...
 
-## Périmètre
+## 4. Protocole
+- Données : générateur, n_days, paramètres
+- Split : fractions val/test (temporel, contigu)
+- Modèles comparés : nouveaux + baselines obligatoires (persistance J-1, naïf J-7)
+- Horizon et mode d'évaluation : J+1 glissant, mêmes instants pour tous
+- Métriques : MAE, RMSE, nMAE (agrégation : ...)
+- Seeds : [...] (≥ 3)
+- Config prévue (`configs/<slug>.json`) :
+  ```json
+  {"name": "<slug>", "spec": "specs/<slug>.md", "seeds": [0, 1, 2], "n_days": 120, "models": null}
+  ```
+- Durée estimée : ... (au-delà de 10 min : accord explicite requis)
+- Ce qui serait un résultat suspect : ...
+
+## 5. Périmètre
 - Inclus : ...
 - Hors périmètre : ...
 
-## Changements prévus
-| Fichier | Changement |
-|---|---|
-| `src/toyforecast/...` | ... |
-| `tests/...` | ... |
+## 6. Tâches
+### T1 — <titre>
+- Fichiers : `src/...`, `tests/...`
+- Critères d'acceptation :
+  - [ ] T1-CA1 : ... (commande de vérification : `...`)
+  - [ ] T1-CA2 : `python -m pytest -q` passe
+### T2 — ...
 
-## Contraintes méthodologiques applicables
-Rappeler les règles de `CLAUDE.md` concernées (fuite d'information, splits, seeds, mêmes instants d'évaluation).
-
-## Critères d'acceptation (vérifiables un par un)
-- [ ] CA1 : ...
-- [ ] CA2 : `python -m pytest -q` passe
-- [ ] CA3 : `ruff check src tests` ne signale rien
-- [ ] CA4 : `python -m toyforecast.benchmark` affiche la nouvelle ligne / colonne attendue
+## 7. Critères globaux
+- [ ] `ruff check src tests` ne signale rien
+- [ ] Smoke run OK sur dépôt propre
+- [ ] `tests/reference_scores.json` inchangé (ou changement justifié dans CHANGELOG)

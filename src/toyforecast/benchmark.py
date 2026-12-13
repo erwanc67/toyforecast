@@ -19,14 +19,25 @@ def rolling_day_ahead(model, series: pd.Series, test_start: int) -> pd.Series:
     return pd.concat(preds)
 
 
-def run(seed: int = 42, n_days: int = 120) -> pd.DataFrame:
+def run(
+    seed: int = 42,
+    n_days: int = 120,
+    models: list[str] | None = None,
+    val_frac: float = 0.15,
+    test_frac: float = 0.15,
+) -> pd.DataFrame:
+    """Évalue les modèles demandés (tous par défaut) sur le split test d'une série synthétique."""
+    unknown = set(models or []) - set(MODELS)
+    if unknown:
+        raise ValueError(f"modèles inconnus : {sorted(unknown)}")
     df = make_household_load(n_days=n_days, seed=seed)
     series = df["load"]
-    train, val, _ = temporal_split(series)
+    train, val, _ = temporal_split(series, val_frac=val_frac, test_frac=test_frac)
     test_start = len(train) + len(val)
 
     rows = []
-    for name, cls in MODELS.items():
+    for name in models or list(MODELS):
+        cls = MODELS[name]
         model = cls().fit(pd.concat([train, val]))
         pred = rolling_day_ahead(model, series, test_start)
         truth = series.loc[pred.index]

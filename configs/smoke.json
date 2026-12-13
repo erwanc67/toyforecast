@@ -1,0 +1,8 @@
+{
+  "name": "smoke",
+  "spec": "",
+  "description": "Vérification rapide : 3 seeds, 40 jours, toutes les baselines.",
+  "seeds": [0, 1, 2],
+  "n_days": 40,
+  "models": null
+}
