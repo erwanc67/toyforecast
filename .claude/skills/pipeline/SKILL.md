@@ -53,10 +53,12 @@ Si une réponse est non : ce n'est pas terminé.
 
 ## Pull request
 Une fois toutes les tâches validées (et l'expérience faite si la spec en prévoit une) :
-1. Ouvrir la PR vers `main` : `gh pr create --base main --head feat/<slug> --title "<titre de la spec>" --body-file <fichier>`,
-   avec un corps qui suit `.github/pull_request_template.md` (spec, tableau des tâches et scores, critères ✅/❌,
-   exp_id et chiffres clés copiés depuis `results/`, points ouverts, ce que l'utilisateur doit vérifier).
-   Si `gh` n'est pas disponible, donner à l'utilisateur le lien `https://github.com/<owner>/<repo>/compare/main...feat/<slug>`
+1. Écrire le corps de la PR dans un fichier temporaire, en suivant `.github/pull_request_template.md` (spec, tableau
+   des tâches et scores, critères ✅/❌, exp_id et chiffres clés copiés depuis `results/`, points ouverts, ce que
+   l'utilisateur doit vérifier), puis ouvrir la PR vers `main` :
+   - session cloud (GraphQL indisponible) : `gh api repos/<owner>/<repo>/pulls -f title="<titre>" -f head=feat/<slug> -f base=main -F body=@<fichier>`
+   - ailleurs : `gh pr create --base main --head feat/<slug> --title "<titre>" --body-file <fichier>`
+   Si aucune ne fonctionne, donner le lien `https://github.com/<owner>/<repo>/compare/main...feat/<slug>`
    et le corps de PR prêt à coller.
 2. Si `/analyse` est lancée ensuite, ses commits (rapport, CHANGELOG) vont sur la même branche et complètent la PR.
 3. Ne jamais merger. Annoncer : « PR ouverte, à relire et merger par toi ».

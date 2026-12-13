@@ -13,6 +13,7 @@
       "Bash(git push origin feat/*)",
       "Bash(gh pr create *)",
       "Bash(gh pr view *)",
+      "Bash(gh api repos/erwanc67/toyforecast/pulls *)",
       "Bash(python -m pytest *)",
       "Bash(ruff check *)",
       "Bash(python -m toyforecast.run_experiment *)"
