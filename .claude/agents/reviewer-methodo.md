@@ -17,6 +17,9 @@ Vérifie systématiquement, avec preuve (fichier:ligne ou commande) :
 4. **Seeds et répétitions** : au moins 3 seeds ou justification ; agrégation correcte (moyenne ± écart-type).
 5. **Métriques** : formules correctes, agrégation (par jour, par série, globale) cohérente avec la spec.
 6. **Cohérence protocole ↔ code** : la config et le code font bien ce que la section Protocole décrit.
+7. **Niveaux de preuve** : les affirmations visées par la spec (et celles des docstrings, du rapport ou de la PR)
+   sont-elles compatibles avec le niveau de preuve que le protocole peut fournir (L / B / A, voir `methodo.md`) ?
+   Une affirmation causale tirée d'un benchmark de systèmes est un problème majeur.
 
 Score sur 100 : 40 par problème bloquant (fuite, test contaminé, comparaison inéquitable), 15 par problème majeur,
 5 par mineur.

@@ -10,6 +10,17 @@ Une entrée par spec ou expérience, la plus récente en haut. Gabarit :
 - Limites connues / questions ouvertes : ...
 ```
 
+## 2026-12-13 — Chef de projet `/programme` et niveaux de preuve (branche feat/chef-de-projet)
+- Fait : skill `/programme` (modes nouveau / continuer / statut / réviser) qui interprète une demande en texte libre,
+  la soumet à un examen méthodologique, complète les inputs (`checklist-inputs.md`), découpe en cycles avec
+  matrice de preuves (`plan-template.md`) et pilote les cycles entre sessions via `programmes/<slug>/plan.md` ;
+  agent `reviewer-programme` ; niveaux de preuve L / B / A dans `methodo.md`, appliqués par `reviewer-methodo`
+  et `analyste` ; gabarit de spec relié au programme.
+- Correction : les sessions cloud ne peuvent pousser que sur la branche qu'elles attribuent (`claude/…`) ; la règle git
+  devient « branche de travail » (branche de la session en cloud, `feat/<slug>` en local). Constaté lors de l'exercice
+  « moyenne des 4 derniers mêmes jours de semaine ».
+- Limites connues : non testé sur un vrai programme ; le premier test portera sur la demande « architecture TSFM ».
+
 ## 2026-12-13 — Automatisation git (branche feat/git-automation)
 - Fait : `/pipeline` committe et pousse chaque tâche validée sur `feat/<slug>` et ouvre une PR (gabarit
   `.github/pull_request_template.md`) ; permissions git dans `.claude/settings.json` ; hook `guard_git.py`

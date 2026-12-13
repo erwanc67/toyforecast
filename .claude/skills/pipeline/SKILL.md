@@ -7,11 +7,16 @@ description: Phases « Construire », « Vérifier » et « Expérimenter » —
 
 ## Préconditions
 - La spec porte `Statut : validée`. Sinon : stop, renvoyer vers `/spec`.
-- Mettre `main` à jour (`git switch main && git pull --ff-only`), puis créer la branche :
-  `git switch -c feat/<slug>`. Si la branche existe déjà, la reprendre au lieu d'en créer une autre.
+- Déterminer la **branche de travail** :
+  - **session cloud** (la session indique une branche de travail, souvent `claude/…`, et ne peut pousser que sur elle) :
+    utiliser cette branche telle quelle, sans en créer d'autre ;
+  - **local** : mettre `main` à jour (`git switch main && git pull --ff-only`), puis `git switch -c feat/<slug>`,
+    ou reprendre la branche si elle existe déjà.
+  En cas de doute sur la branche à utiliser : demander à l'utilisateur avant le premier commit.
+- Dans la suite, `<branche>` désigne cette branche de travail.
 
 ## Règles git (non négociables)
-- On ne travaille, ne committe et ne pousse **que** sur `feat/<slug>`. Jamais de push vers `main`, jamais de push forcé,
+- On ne travaille, ne committe et ne pousse **que** sur `<branche>`. Jamais de push vers `main`, jamais de push forcé,
   jamais de `gh pr merge` : le merge est la décision de l'utilisateur. Le hook `.claude/hooks/guard_git.py` bloque ces commandes.
 - Un commit = une tâche validée par les reviewers (ou une expérience). Jamais de commit avec des tests qui échouent.
 - Format du message :
@@ -22,7 +27,7 @@ description: Phases « Construire », « Vérifier » et « Expérimenter » —
   Reviews : spec <s>/100 · méthodo <m>/100 · code <c>/100 · tours : <k>
   ```
   suivi des lignes d'attribution demandées par la session, s'il y en a.
-- Pousser après chaque commit : `git push -u origin feat/<slug>`, pour que l'utilisateur suive l'avancement sur GitHub.
+- Pousser après chaque commit : `git push -u origin <branche>`, pour que l'utilisateur suive l'avancement sur GitHub.
 
 ## Pour chaque tâche T1, T2… (dans l'ordre)
 1. **Implémentation** : déléguer à `implementer` (spec + identifiant de tâche). S'il répond BLOQUÉ : poser sa question
@@ -56,11 +61,11 @@ Une fois toutes les tâches validées (et l'expérience faite si la spec en pré
 1. Écrire le corps de la PR dans un fichier temporaire, en suivant `.github/pull_request_template.md` (spec, tableau
    des tâches et scores, critères ✅/❌, exp_id et chiffres clés copiés depuis `results/`, points ouverts, ce que
    l'utilisateur doit vérifier), puis ouvrir la PR vers `main` :
-   - session cloud (GraphQL indisponible) : `gh api repos/<owner>/<repo>/pulls -f title="<titre>" -f head=feat/<slug> -f base=main -F body=@<fichier>`
-   - ailleurs : `gh pr create --base main --head feat/<slug> --title "<titre>" --body-file <fichier>`
-   Si aucune ne fonctionne, donner le lien `https://github.com/<owner>/<repo>/compare/main...feat/<slug>`
+   - session cloud (GraphQL indisponible) : `gh api repos/<owner>/<repo>/pulls -f title="<titre>" -f head=<branche> -f base=main -F body=@<fichier>`
+   - ailleurs : `gh pr create --base main --head <branche> --title "<titre>" --body-file <fichier>`
+   Si aucune ne fonctionne, donner le lien `https://github.com/<owner>/<repo>/compare/main...<branche>`
    et le corps de PR prêt à coller.
-2. Si `/analyse` est lancée ensuite, ses commits (rapport, CHANGELOG) vont sur la même branche et complètent la PR.
+2. Si `/analyse` est lancée ensuite, ses commits (rapport, CHANGELOG) vont sur `<branche>` et complètent la PR.
 3. Ne jamais merger. Annoncer : « PR ouverte, à relire et merger par toi ».
 
 ## Rendu final

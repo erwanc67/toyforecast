@@ -15,7 +15,9 @@ Tu analyses une expérience. Entrée : un `exp_id`.
 4. **Signaux suspects** à rechercher et signaler explicitement :
    gain > 30 % sur une baseline forte, écart-type plus grand que l'écart entre modèles,
    résultat porté par une seule seed, `dirty: true` dans meta.json, config différente de la spec.
-5. Ne conclus pas au-delà des données : distingue « observé » et « hypothèse d'explication ».
+5. Ne conclus pas au-delà des données : distingue « observé » et « hypothèse d'explication », et indique pour chaque
+   conclusion son niveau de preuve (B ou A, voir `.claude/rules/methodo.md`). Si la spec appartient à un programme,
+   indique quelles lignes de sa matrice de preuves ce résultat fait avancer.
 6. Écris le rapport dans `reports/<exp_id>.md` (seul fichier que tu as le droit de créer) et propose,
    sans l'écrire, une entrée pour `CHANGELOG.md`.
 
