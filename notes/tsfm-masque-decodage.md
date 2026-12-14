@@ -117,17 +117,77 @@ Hors objet (commande 4/4 de C0). Le dépôt ne contient actuellement aucun modè
   « encoder-only vs decoder-only ». Les résultats publiés encodeur/décodeur cités plus haut, qui confondent masque,
   objectif et supervision, ne sont donc pas directement comparables à E9.
 - Ajouts pour la spec : erreur **par pas d'horizon** (1 à 48) en plus du WQL.
-- Restent à faire en C0 : taille de patch (défaut 16) ; lecture de Chronos tables 7 à 10, de l'annexe E de Toto 1.0 et
-  de Moirai 1.0.
+- Restent à faire en C0 : taille de patch (défaut 16), voir le complément ci-dessous. Lecture de Chronos (tables 7 à 10),
+  de l'annexe E de Toto 1.0 et de Moirai 1.0 : faite (complément ci-dessous).
+
+## Complément (2026-12-14) : Chronos T5 vs GPT-2, Toto 1.0 annexe E, Moirai 1.0, taille de patch
+Lecture demandée par l'utilisateur avant la clôture de C0 (second passage du sous-agent `litterature`).
+
+### Masque : effet sur le classement des preuves (E1)
+| Source | Ce qui varie | Ce qui est fixé | Chiffres | Classe |
+|---|---|---|---|---|
+| Chronos, tables 7 à 10 ([arXiv 2403.07815](https://arxiv.org/html/2403.07815)) | T5 (encodeur bidirectionnel + décodeur à cross-attention) vs GPT-2 (pile causale unique) ; **taille aussi** (GPT-2 90 M ; T5 Mini 20 M, Small 46 M, Base 200 M, Large 710 M) ; placement de la supervision (à vérifier dans le code) | Données (TSMixup + KernelSynth), 200 K pas, batch 256, contexte 512, horizon 64, vocabulaire 4096 ; **décodage AR jeton par jeton dans les deux familles** | WQL B-I : T5 L/B/S/Mini 0,564 / 0,580 / 0,603 / 0,598, GPT-2 0,623. MASE B-I : 0,695 / 0,706 / 0,727 / 0,732 vs 0,741. WQL B-II : 0,645 / 0,662 / 0,667 / 0,678 vs 0,687. MASE B-II : 0,823 / 0,832 / 0,841 / 0,850 vs 0,852. Seeds : « 3 seeds » mentionnées pour Chronos, portée à vérifier | **ablation partielle** : la plus proche d'une ablation du masque, mais architecture, taille et supervision varient ensemble, et le décodage est AR (≠ notre une passe). Indice faible en faveur de l'encodeur bidirectionnel (GPT-2 90 M sous T5-Mini 20 M sur les quatre agrégats), non causal. Les auteurs ne commentent pas cette comparaison |
+| Toto 1.0, annexe E, Table 19 ([arXiv 2505.14766](https://arxiv.org/abs/2505.14766)) | Une composante retirée à la fois, 75 000 pas, NLL sur validation d'observabilité interne | Nombre de paramètres constant | Sans attention entre variables +1,6 % NLL ; sans robust loss +11,1 % ; sans mélange de Student-T +27,2 % ; sans causal scaling +27,3 %. La Fig. 3B nomme la 1re barre « No Factorized Attention », la table « No Variate-wise Attention » (incohérence de la source) | **Pas d'ablation du masque ni du décodage.** Toto : 151 M, patch 64 (cherché dans {16, 32, 64}), attention temporelle causale, attention entre variables bidirectionnelle, ratio 11:1 |
+| Moirai 1.0, Table 7 ([arXiv 2402.02592](https://arxiv.org/html/2402.02592)) | Une composante retirée à la fois, MoiraiSmall, Monash, MAE normalisée | – | Complet 0,655 ; sans any-variate attention 0,904 ; sans tailles de patch multiples 1,156 ; sans contraintes de taille de patch 0,720 ; sans mélange 0,740 ; sans LOTSA 0,809 ; sans packing 0,785 | **Pas d'ablation du masque ni du décodage.** Encodeur masqué, horizon en une passe par embedding de masque appris (même famille que notre bras de référence) |
+| Yehya et al. 2026 ([arXiv 2611.02750](https://arxiv.org/html/2611.02750)) | Familles encodeur (bidirectionnel, une passe) vs décodeur (causal, AR avec rebouclage de la médiane) | ≈ 255 M, données, 100 K pas, batch 512 | Encodeur meilleur en précision | Reclassé : **comparaison de systèmes partiellement contrôlée** (les auteurs listent eux-mêmes les facteurs confondus) |
+
+**Conséquence pour E1** : le classement ne change pas. Il n'existe **aucune ablation publiée à un facteur sur le masque**.
+La plus proche est Chronos T5 vs GPT-2, une ablation partielle qui donne un indice faible en faveur du bidirectionnel,
+avec un décodage AR. Dans notre protocole, aucun bras ne reboucle ses prédictions : la différence de masque portera
+surtout sur l'encodage du contexte (en causal, les patchs anciens ne voient pas les patchs récents). Les gains
+« une passe vs AR » (TiRex, Kairos, TimesFM) ne prédisent donc pas l'effet du masque. Si l'on suit l'inférence du
+sous-agent, il faut s'attendre à un effet modeste. E9, à un seul facteur, apportera une information que la littérature
+ne fournit pas.
+
+**Attention entre séries (pour 2/4)** : les effets publiés divergent fortement (Moirai 0,655 → 0,904 sans l'attention ;
+Toto +1,6 %), sur des protocoles non comparables.
+
+### Taille de patch (décision (6) de C0)
+| Source | Tailles testées / utilisées | Fixé | Résultat | Limites |
+|---|---|---|---|---|
+| Chronos-2 ([config.json HF](https://huggingface.co/amazon/chronos-2/blob/main/config.json)) | input_patch_size = output_patch_size = 16, stride 16 (confirmé par la config ; le papier ne donne pas la valeur) | – | Pas d'ablation de la taille de patch | – |
+| PatchTST ([arXiv 2211.14730](https://arxiv.org/html/2211.14730)), A.4.1 | P ∈ {4 … 40} (le texte et la légende de la Fig. 4 donnent des listes différentes), L = 336, T = 96 | Supervisé, un modèle par jeu de données | MSE peu sensible à P ; « 8 à 16 généralement bon » | MSE seulement ; chiffres en figure |
+| TimesFM ([arXiv 2310.10688](https://arxiv.org/html/2310.10688)), Fig. 3c | Patch d'entrée de 8 à 128 ; 70 M, ≈ 1,5 M pas, Monash | – | 16 et 32 les meilleurs ; P = 8 ≈ 3× plus lent, 32 ≈ 2× plus rapide que 16 → choix de 32 | Chiffres en figure |
+| Yehya et al. 2026 | Encodeur P de 4 à 64, décodeur P de 16 à 256 ; ≈ 255 M | Données, pas | Encodeur, C = 2048, victoires MASE / CRPS sur 97 tâches : P = 8 57/64, P = 16 22/15, P = 32 8/11, P = 64 10/7. Décodeur : courbe en U, P = 64 meilleur en agrégé. 16 → 8 ≈ ×2 de coût d'entraînement pour un gain modeste | Échelle et données éloignées ; un seul P pour l'entrée et la sortie |
+| Moirai 1.0, annexe B.1 | Patchs par fréquence : minute {32, 64, 128}, horaire {32, 64} | – | 30 min probablement « minute » (à vérifier) | – |
+| Toto 1.0 | Recherche dans {16, 32, 64} → 64 | – | Recherche d'hyperparamètre, pas d'ablation chiffrée | – |
+| TTM ([arXiv 2401.03955](https://arxiv.org/html/2401.03955)) | 64 pour un contexte de 512 | – | Pas d'ablation de P | MLP-Mixer |
+
+Nombre de tokens par série et coût par couche (calcul du sous-agent, sans jeton REG ; 31 séries par sous-arbre) :
+
+| P | Tokens (contexte + sortie) | Paires temporelles 31·N² | Paires de groupe N·31² | Remarque |
+|---|---|---|---|---|
+| 8 | 42 + 6 = 48 | 71 424 | 46 128 | préféré par les encodeurs chez Yehya ; ≈ ×3 à ×4 le coût de 16 |
+| 12 | 28 + 4 = 32 | 31 744 | 30 752 | |
+| **16** | 21 + 3 = 24 | 17 856 | 23 064 | défaut de l'utilisateur, valeur de Chronos-2 |
+| 24 | 14 + 2 = 16 | 7 936 | 15 376 | 1 patch = 12 h |
+| 48 | 7 + 1 = 8 | 1 984 | 7 688 | 1 seul token de sortie |
+
+Implications :
+- **16 est défendable** : valeur de Chronos-2, dans la plage « 8 à 16 » de PatchTST, parmi les meilleures en entrée
+  chez TimesFM. Mais **aucune source ne le valide pour ≈ 2 M de paramètres et un pas de 30 min**.
+- Pour le **décodage**, P = 16 donne 3 patchs de sortie, ce qui correspond au régime court où les écarts
+  « une passe vs AR » publiés sont faibles ou inversés (inférence ; la définition des horizons GIFT-Eval à 30 min est à
+  vérifier). Comme le décodage est fixé en une passe, cela renforce le choix de ne pas l'isoler.
+- Pour le **masque**, un P petit multiplie les tokens de contexte et de sortie : le masque a davantage de relations
+  sur lesquelles agir. Un P de 48 rendrait la comparaison presque dégénérée côté sortie (1 seul token futur).
+- **Le P optimal dépend de la famille d'architecture** chez Yehya (petits patchs pour l'encodeur, grands pour le
+  décodeur AR). Un P unique pourrait donc avantager un bras de l'axe (a). Pour le vérifier, le sous-agent propose un
+  contrôle de robustesse à P = 8 sur la validation seulement (signe de l'écart entre masques).
 
 ## Incertain / à vérifier
 - Licence des poids de TimesFM-3 : contradictoire selon les sources secondaires (à vérifier sur la fiche HF ; commande 3/4).
 - Date exacte de mise à disposition de Toto 2.0 : papier le 19/05/2026, collection HF le 11/05, sortie GitHub en avril
   selon une source secondaire.
 - Taille et nombre de paramètres exacts de Moirai-MoE small ; taille du modèle d'ablation de Kairos.
-- Annexe E de Toto 1.0, tables 7 à 10 de Chronos (T5 vs GPT-2) : non lues, et peut-être pertinentes pour le masque.
+- Chronos T5 vs GPT-2 : placement exact de la supervision et portée des « 3 seeds » à vérifier dans le code et le papier.
+- Moirai 1.0 : catégorie de fréquence d'un pas de 30 min, règle de choix du patch à l'inférence, bidirectionnalité
+  sur les tokens masqués (non explicite dans le texte).
+- Chiffres des figures non lus : Chronos-2 Fig. 8a à 8c, PatchTST Fig. 4, TimesFM Fig. 3 ; annexes de Kairos (D, H).
+- Repéré, non lu (complément) : 2509.20942, 2611.08160 (résumé seul), CT-PatchTST 2501.08620, PatchMixer 2310.00655,
+  2603.07899, 2610.41956.
 - DLinear (IMS/DMS) : seul le résumé a été lu.
-- Repéré, non lu : Moirai 1.0 (2402.02592), LightGTS (2506.06005), 2609.23378, 2607.23146, Ben Taieb et Atiya 2016,
+- Repéré, non lu : LightGTS (2506.06005), 2609.23378, 2607.23146, Ben Taieb et Atiya 2016,
   Proietti 2008, McCracken et McGillicuddy 2017 ; blogs Datadog, Salesforce et MarkTechPost.
 - Chiffres lus sur figures (Chronos-2 §5.4, TimesFM Fig. 3b, Yehya et al.) : non reportés.
 

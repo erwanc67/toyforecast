@@ -171,8 +171,10 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
     masque, décodage fixé en une passe** ; l'argument « évite l'accumulation AR » est de niveau L faible, limité aux
     horizons longs. **Décision (1) prise (2026-12-14) : option 1**, axe (a) = masque, référence bidirectionnelle,
     décodage en une passe (voir P3, E9). Ajouts acceptés pour la spec : erreur par pas d'horizon, E9 reformulé.
-  - [ ] Lecture complémentaire (demande de l'utilisateur) : Chronos tables 7 à 10 (T5 vs GPT-2), annexe E de Toto 1.0,
-    Moirai 1.0 ; taille de patch (décision (6)) ; mise à jour d'E1 si le classement change
+  - [x] Lecture complémentaire (Chronos tables 7 à 10, Toto 1.0 annexe E, Moirai 1.0, taille de patch) → complément dans
+    `notes/tsfm-masque-decodage.md`. **E1 inchangé** : aucune ablation à un facteur sur le masque ; la plus proche est Chronos
+    T5 vs GPT-2 (partielle, décodage AR, taille confondue), indice faible en faveur du bidirectionnel. Taille de patch :
+    16 défendable mais non validée à ≈ 2 M et 30 min. **Décision (6) en attente de l'utilisateur.**
   - [ ] /research 2/4 (attention de groupe, prévision hiérarchique)
   - [ ] /research 3/4 (fiches des modèles B)
   - [ ] /research 4/4 (cartographie du dépôt)
