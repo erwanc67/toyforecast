@@ -108,6 +108,18 @@ Hors objet (commande 4/4 de C0). Le dépôt ne contient actuellement aucun modè
 6. **Exigences de protocole.** Au moins 3 seeds, car les ablations publiées sont souvent à une seed. Rapporter le WQL
    **et** l'erreur **par pas d'horizon** (de 1 à 48), pour voir si une accumulation apparaît à notre échelle.
 
+## Décision de l'utilisateur (2026-12-14)
+- Axe (a) = **masque causal vs bidirectionnel** ; décodage fixé **en une passe** avec tokens futurs masqués ;
+  **référence : bidirectionnel**.
+- **Portée de l'affirmation (E9)** : dans les deux bras, seules les positions futures sont supervisées. Le bras causal
+  n'est donc **pas** un decoder-only « standard » : TimesFM et Toto supervisent toutes les positions du contexte
+  (next-patch). E9 porte sur **l'effet du masque à objectif et supervision fixés**, jamais sur une comparaison
+  « encoder-only vs decoder-only ». Les résultats publiés encodeur/décodeur cités plus haut, qui confondent masque,
+  objectif et supervision, ne sont donc pas directement comparables à E9.
+- Ajouts pour la spec : erreur **par pas d'horizon** (1 à 48) en plus du WQL.
+- Restent à faire en C0 : taille de patch (défaut 16) ; lecture de Chronos tables 7 à 10, de l'annexe E de Toto 1.0 et
+  de Moirai 1.0.
+
 ## Incertain / à vérifier
 - Licence des poids de TimesFM-3 : contradictoire selon les sources secondaires (à vérifier sur la fiche HF ; commande 3/4).
 - Date exacte de mise à disposition de Toto 2.0 : papier le 19/05/2026, collection HF le 11/05, sortie GitHub en avril
