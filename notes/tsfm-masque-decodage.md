@@ -141,6 +141,9 @@ ne fournit pas.
 
 **Attention entre séries (pour 2/4)** : les effets publiés divergent fortement (Moirai 0,655 → 0,904 sans l'attention ;
 Toto +1,6 %), sur des protocoles non comparables.
+**Contradiction** : en commande 2/4, le sous-agent lit la variante Moirai à 0,904 comme « biais any-variate remplacé
+par des plongements appris », et non comme une suppression de l'attention (voir `notes/tsfm-groupe-hierarchique.md`).
+À vérifier dans la source.
 
 ### Taille de patch (décision (6) de C0)
 | Source | Tailles testées / utilisées | Fixé | Résultat | Limites |

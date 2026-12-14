@@ -128,7 +128,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 
 | # | Affirmation visée | Niveau | Cycle | Statut | Preuve |
 |---|---|---|---|---|---|
-| E1 | « Les auteurs de M rapportent que [élément] aide, [à budget égal ou non], à l'échelle S » — une ligne par élément, avec sa classe de preuve | L | C0 | en cours (masque et décodage faits) | `notes/tsfm-masque-decodage.md` |
+| E1 | « Les auteurs de M rapportent que [élément] aide, [à budget égal ou non], à l'échelle S » — une ligne par élément, avec sa classe de preuve | L | C0 | en cours (masque, décodage, groupe, hiérarchique faits) | `notes/tsfm-masque-decodage.md`, `notes/tsfm-groupe-hierarchique.md` |
 | E2 | « Le modèle M obtient en zero-shot un WQL relatif à J-7 de X au niveau k sur D » | B | C2 | à faire | |
 | E3 | « Dans la famille Toto-2.0, le modèle 4m obtient X, 22m Y, 313m Z sur D » — comparaison de systèmes : budgets et données de pré-entraînement peuvent différer selon la taille ; aucune attribution causale à la taille, même dans la famille | B | C2 | à faire | |
 | E4 | « En mode groupé par sous-arbre, M obtient X contre Y en univarié » — indice externe sur (b), sans valeur causale pour notre architecture | B | C2 | à faire | |
@@ -144,7 +144,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 ## 6. Cycles
 | Cycle | Objectif (une décision) | Dépend de | Commandes | Budget | Critère de sortie | État |
 |---|---|---|---|---|---|---|
-| C0 | Définition et valeur de référence de l'axe (a) ; liste B ; designs de l'attention de groupe et de la tête multi-niveaux ; **P1 à P10 tranchés** | — | /research ×4 | ≈ 2 à 3 h d'agents, aucun calcul | Notes sourcées ; E1 ; axe (a) défini ; P1 à P10 tranchés par l'utilisateur | en cours (1/4) |
+| C0 | Définition et valeur de référence de l'axe (a) ; liste B ; designs de l'attention de groupe et de la tête multi-niveaux ; **P1 à P10 tranchés** | — | /research ×4 | ≈ 2 à 3 h d'agents, aucun calcul | Notes sourcées ; E1 ; axe (a) défini ; P1 à P10 tranchés par l'utilisateur | en cours (2/4) |
 | C1 | Socle figé : hiérarchie (option A), splits, métriques, inférence, fonction de décision, réconciliation, journal | C0 | /spec, /pipeline, /analyse | < 10 min de calcul | Tests verts ; sommes exactes ; J-1 et J-7 scorés ; coûts de B et de l'attention de groupe mesurés | à faire |
 | C2 | Référence validée et puissance connue (**bloquant pour C3**) ; cibles B enregistrées (**non bloquant**) | C1 | /spec ×2, /pipeline ×2, /analyse | ≈ 2,3 h (référence ≈ 1,3 h ; B val-B ≈ 1 h) | Référence > J-7 sur val-B à tous les niveaux ; MDE ≤ 2 % ou règle de repli appliquée ; E2 à E5 | à faire |
 | C3 | Stratégie hiérarchique retenue (architecture) et post-traitement retenu | C2 (partie référence) | /spec, /pipeline, /analyse | ≈ 1,3 h | Critère appliqué à C3 (i) et C3 (ii) ; E6 et E6b statués sur val-B | à faire |
@@ -175,7 +175,12 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
     `notes/tsfm-masque-decodage.md`. **E1 inchangé** : aucune ablation à un facteur sur le masque ; la plus proche est Chronos
     T5 vs GPT-2 (partielle, décodage AR, taille confondue), indice faible en faveur du bidirectionnel. Taille de patch :
     16 défendable mais non validée à ≈ 2 M et 30 min. **Décision (6) en attente de l'utilisateur.**
-  - [ ] /research 2/4 (attention de groupe, prévision hiérarchique)
+  - [x] /research 2/4 (attention de groupe, prévision hiérarchique) → `notes/tsfm-groupe-hierarchique.md` (2026-12-14).
+    Une seule ablation à un facteur à budget déclaré sur l'attention inter-séries (Toto 1.0, +1,6 % de NLL sans elle,
+    seeds non déclarées) ; aucune ablation « partagé vs par niveau » à budget égal ; la réconciliation a posteriori aide
+    peu un modèle global (HierE2E, Sprangers). Design proposé : celui de Chronos-2 (masque par `group_id`, alternance à
+    chaque bloc, pas de position dans le groupe) ; tête = plongement de niveau additif, pondération P4 inchangée.
+    **Décision (3) en attente de l'utilisateur.**
   - [ ] /research 3/4 (fiches des modèles B)
   - [ ] /research 4/4 (cartographie du dépôt)
 
