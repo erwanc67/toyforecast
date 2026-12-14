@@ -1,6 +1,6 @@
 # Programme : Architecture d'un squelette transformer pour un TSFM énergie léger et multi-échelle (rodage « Tiny »)
 
-- Slug : `tsfm-tiny-archi` · Statut : validé (v3)
+- Slug : `tsfm-tiny-archi` · Statut : validé (v3.1)
 - Créé le : 2026-12-14 · Dernière mise à jour : 2026-12-14
 - Demande d'origine : annexe A (première demande) et annexe B (corrections et réponses de l'utilisateur)
 
@@ -77,7 +77,7 @@ tokens/paramètres déclaré, ordre des axes (P3).
 | **P7** | Effet minimal détectable inconnu : avec environ 76 jours de val-B, un écart de 2 % pourrait être indétectable, et toutes les ablations finiraient « non concluantes » | **4 origines par jour** (00:00, 06:00, 12:00, 18:00) sur val-B et test, bootstrap par blocs de jours. L'effet minimal détectable est mesuré en C2 sur les 5 seeds de référence. S'il dépasse 2 %, révision avant C3 (plus de seeds, ou seuil revu) | **Acceptée**, avec la règle de repli de la porte C2 (voir C2) |
 | **P8** | ≈ 2 M paramètres en ≈ 5 à 10 min CPU, c'est probablement ≪ 1 token par paramètre : un sous-entraînement marqué peut inverser les classements | Ratio tokens/paramètres journalisé. Courbe d'apprentissage de la référence en C2. Dans chaque ablation, contrôle de stabilité du classement à ×2 tokens (1 seed par bras). Condition écrite dans E6 à E10. Sinon : réduire la taille de référence ou allonger les runs au-delà de 10 min avec accord | **Acceptée** |
 | **P9** | Lien avec les règles du dépôt : `data.md` impose `make_household_load` ; `compute.md` réserve `experiments/registry.csv` au runner | C1 met à jour `data.md` (générateur hiérarchique autorisé, **avec votre accord**). Le journal est un **nouveau fichier `experiments/runs.csv`**, une ligne par run, écrit par le runner seul. `registry.csv` reste une ligne par expérience. Également : préciser dans `data.md` que la normalisation **par instance sur le contexte seul** est autorisée (aucune fuite, mais contraire à la lettre de « stats sur le train ») ; inscrire l'extra `[tsfm]` (torch, lightgbm, paquets des modèles) dans `compute.md` | **Acceptée** pour les trois mises à jour de règles (générateur hiérarchique et normalisation par instance dans `data.md`, extra `[tsfm]` dans `compute.md`) |
-| **P10** | *(relecture tour 2)* À paramètres totaux égaux et tokens par niveau égaux, le bras « par niveau » (3 × ≈ 0,67 M, T/3 tokens chacun) consomme ≈ **1/3 des FLOPs** du bras multi-tâches | Défaut : comparer à **paramètres égaux, FLOPs ≈ 1/3**, condition écrite dans E6. Option : un bras par niveau à FLOPs égaux (×3 tokens), ≈ +0,7 h. Réduction à ≈ 0,67 M par **d_model** (profondeur, têtes, rapport d_ff/d_model fixés) ; **LR commun** aux 3 modèles par niveau (3 configurations, comme le bras 3) | **Refusée → FLOPs égaux retenus (+0,7 h).** À paramètres égaux, le multi-tâches aurait ≈ 3× plus de capacité par série que chaque modèle par niveau, et un gain ne serait pas attribuable au partage. Chaque modèle par niveau a donc **la taille de la référence (≈ 2 M)**, avec T/3 tokens chacun (mêmes tokens par niveau, FLOPs totaux égaux, paramètres totaux ×3 déclarés). La comparaison à paramètres égaux (3 × ≈ 0,67 M, réduction par d_model) n'est faite **qu'après C5, si le budget le permet**, comme contrôle secondaire |
+| **P10** | *(relecture tour 2)* À paramètres totaux égaux et tokens par niveau égaux, le bras « par niveau » (3 × ≈ 0,67 M, T/3 tokens chacun) consomme ≈ **1/3 des FLOPs** du bras multi-tâches | Défaut : comparer à **paramètres égaux, FLOPs ≈ 1/3**, condition écrite dans E6. Option : un bras par niveau à FLOPs égaux (×3 tokens), ≈ +0,7 h. Réduction à ≈ 0,67 M par **d_model** (profondeur, têtes, rapport d_ff/d_model fixés) ; LR : sweep de 3 valeurs **par bras** (v3.1) | **Refusée → FLOPs égaux retenus (+0,7 h).** À paramètres égaux, le multi-tâches aurait ≈ 3× plus de capacité par série que chaque modèle par niveau, et un gain ne serait pas attribuable au partage. Chaque modèle par niveau a donc **la taille de la référence (≈ 2 M)**, avec T/3 tokens chacun (mêmes tokens par niveau, FLOPs totaux égaux, paramètres totaux ×3 déclarés). La comparaison à paramètres égaux (3 × ≈ 0,67 M, réduction par d_model) n'est faite **qu'après C5, si le budget le permet**, comme contrôle secondaire |
 
 ## 4. Inputs validés
 Réponses et valeurs par défaut acceptées, réutilisées par `/spec` : ne pas reposer ces questions. Les lignes marquées (P…)
@@ -131,7 +131,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 | E3 | « Dans la famille Toto-2.0, le modèle 4m obtient X, 22m Y, 313m Z sur D » — comparaison de systèmes : budgets et données de pré-entraînement peuvent différer selon la taille ; aucune attribution causale à la taille, même dans la famille | B | C2 | à faire | |
 | E4 | « En mode groupé par sous-arbre, M obtient X contre Y en univarié » — indice externe sur (b), sans valeur causale pour notre architecture | B | C2 | à faire | |
 | E5 | « Le squelette de référence (en domaine) obtient X, contre Y pour les TSFM zero-shot et Z pour LightGBM » — protocoles distincts, sans attribution au pré-entraînement ni à la taille | B | C2 | à faire | |
-| E6 | « Dans les conditions D, avec (a) = [réf.] et b = off, à **FLOPs d'entraînement égaux** et tokens par niveau égaux, chaque modèle par niveau ayant la taille de la référence (≈ 2 M ; paramètres totaux ×3, déclaré), LR commun, pondération P4 : trois modèles par niveau [améliorent / n'améliorent pas] le WQL de X % [IC] par rapport à un modèle multi-tâches unique. Conditions : 12 séries au niveau poste ; surapprentissage au niveau poste dans le bras multi-tâches [observé / non observé] (loss val-A par niveau) » | A | C3 | à faire | |
+| E6 | « Dans les conditions D, avec (a) = [réf.] et b = off, à **FLOPs d'entraînement égaux** et tokens par niveau égaux, chaque modèle par niveau ayant la taille de la référence (≈ 2 M ; paramètres totaux ×3, déclaré), LR choisi par bras (sweep de 3 sur val-A), pondération P4 : trois modèles par niveau [améliorent / n'améliorent pas] le WQL de X % [IC] par rapport à un modèle multi-tâches unique. Conditions : 12 séries au niveau poste ; surapprentissage au niveau poste dans le bras multi-tâches [observé / non observé] (loss val-A par niveau) » | A | C3 | à faire | |
 | E6b | « Sur l'architecture retenue en C3, la médiane réconciliée [BU/MinT] obtient un MASE [inférieur/supérieur] de X % [IC, Holm] ; sa cohérence est exacte par construction ; cohérence rapportée **avec et sans** réconciliation pour les deux architectures ; covariance MinT estimée sur val-A (octobre, mi-saison : limite) » — affirmation sur un post-traitement, pas sur l'architecture | A | C3 | à faire | |
 | E7 | « Dans les conditions D, avec (a) = [réf.] et la stratégie [C3], à paramètres égaux (±5 %, ajustement de d_ff) et mêmes tokens : ajouter une attention de groupe [définition] [améliore / n'améliore pas] le WQL de X % [IC] » | A | C4 | à faire | |
 | E8 | « La cellule retenue après sélection parmi 4 sur val-B (sans correction de multiplicité) est … ; b est défini différemment selon c (sous-arbre ou frères), donc l'interaction rapportée est confondue avec la définition du groupe » — seulement si le 2×2 est déclenché | A | C4 | à faire (conditionnel) | |
@@ -232,7 +232,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
   - `/spec` :
     - Bras 1 « par niveau » (variante) : 3 modèles (poste, bâtiment, bas), **chacun de la taille de la référence (≈ 2 M)**,
       T/3 tokens chacun : **même nombre de tokens par niveau** que le bras 3 (P4) et **FLOPs totaux égaux** (P10) ;
-      paramètres totaux ×3, déclarés ; LR commun aux 3 modèles.
+      paramètres totaux ×3, déclarés ; LR : **sweep de 3 LR par bras** (sélection sur val-A ; dans le bras par niveau, une configuration = un même LR pour les 3 modèles, soit 3 configurations par bras comme l'exige M3), puis 5 seeds au meilleur LR.
     - Suivi de la loss val-A **par niveau** pendant l'entraînement du bras 3 (surapprentissage possible au niveau poste,
       P4), rapporté dans E6.
     - Contrôle secondaire, **après C5 et seulement si le budget le permet** : bras par niveau à paramètres totaux égaux
@@ -244,8 +244,8 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
       de façon descriptive.
     - Décision (i) sur le WQL, bras non réconciliés (P2) ; décision (ii) sur le MASE de la médiane ; cohérence rapportée avec et sans réconciliation, pour les 2 architectures.
       Comparaisons prédéclarées du §4.
-    - Reste fixé à la référence C2 ; sweep LR (3, commun) sur val-A, puis 5 seeds ; contrôle à ×2 tokens, 1 seed par
-      bras (P8).
+    - Reste fixé à la référence C2 ; **sweep de 3 LR par bras** (sélection sur val-A ; dans le bras par niveau, une configuration = un même LR pour les 3 modèles, soit 3 configurations par bras comme l'exige M3), puis 5 seeds au meilleur LR. Le bras 3 réutilise son sweep de C2 (même protocole). Contrôle à
+      ×2 tokens (P8), 1 seed, appliqué **aux deux bras**, chacun à son LR retenu.
     - Condition à déclarer : déséquilibre du nombre de séries par niveau (12 postes).
 - Critère de sortie : critère du §4 appliqué à (i) et (ii) sur val-B (Holm pour (ii)) ; E6 et E6b statués (chiffres finaux en C5).
 - Résultat :
@@ -291,7 +291,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 
 ## 7. Budget et risques
 - **Budget total estimé (v3)** : base ≈ **8,5 h CPU**. C1 ≈ 0,2 h. C2 ≈ 2,3 h : référence, sweep, 5 seeds, A/A et
-  courbe d'apprentissage ≈ 1,3 h ; B sur le sous-ensemble val-B ≈ 1 h, **non mesuré**. C3 ≈ 1,3 h : bras par niveau à FLOPs
+  courbe d'apprentissage ≈ 1,3 h ; B sur le sous-ensemble val-B ≈ 1 h, **non mesuré**. C3 ≈ 1,3 h (bras 1 : 3 LR + 5 seeds ≈ 0,7 h ; ×2 tokens sur les deux bras ≈ 0,35 h ; post-traitements et évaluation ≈ 0,2 h) : bras par niveau à FLOPs
   égaux (P10), référence réutilisée. C4 ≈ 1,2 h. C5 ≈ 3,5 h : axe (a) ≈ 1,2 h ; contrôle à 1 M ≈ 0,7 h ; évaluation
   finale A ≈ 0,2 h ; **B sur le test ≈ 1,4 h, non mesuré**. Options : contrôle à FLOPs égaux en C4 +0,7 h ; 2×2 +0,7 h ;
   repli MDE (seeds 10) jusqu'à +1 h ; contrôle secondaire à paramètres égaux en C3 ≈ +0,3 h, seulement s'il reste du
@@ -341,6 +341,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 | v1 | 2026-12-14 | Corrections issues de la relecture tour 1 (voir §8) ; propositions P5 à P9 ajoutées | Relecture | non |
 | v2 | 2026-12-14 | Corrections issues de la relecture tour 2 (voir §8) ; P10 ajouté ; budget recalculé | Relecture | non |
 | v3 | 2026-12-14 | Arbitrages P1 à P10 (P10 refusé : FLOPs égaux) ; option A seule ; règle de repli MDE ; B réduit avant les ablations ; saison de chauffe et contrôle ×4 déclarés ; budget ≈ 8,5 h | Arbitrages de l'utilisateur | **oui** (2026-12-14) |
+| v3.1 | 2026-12-14 | C3 : « LR commun » remplacé par un sweep de 3 LR par bras (val-A) puis 5 seeds au meilleur ; contrôle ×2 tokens sur les deux bras ; budget de C3 détaillé (inchangé, ≈ 1,3 h) | Cohérence avec M3 (même budget de réglage par bras) ; correction demandée par l'utilisateur, sans relecture | **oui** (2026-12-14) |
 
 ## Annexe A — Demande d'origine
 
