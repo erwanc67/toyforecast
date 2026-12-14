@@ -1,282 +1,316 @@
 # Programme : Architecture d'un squelette transformer pour un TSFM énergie léger et multi-échelle (rodage « Tiny »)
 
-- Slug : `tsfm-tiny-archi` · Statut : brouillon
+- Slug : `tsfm-tiny-archi` · Statut : brouillon (v1, en relecture)
 - Créé le : 2026-12-14 · Dernière mise à jour : 2026-12-14
-- Demande d'origine : annexe A (première demande) et annexe B (corrections et réponses de l'utilisateur), recopiées telles quelles
+- Demande d'origine : annexe A (première demande) et annexe B (corrections et réponses de l'utilisateur)
 
 ## 1. Objectif et livrables
 
-**Objectif.** Figer, par une méthode L → B → A, l'architecture d'un squelette transformer léger (environ 2 M de paramètres)
-pour la prévision court terme de consommation à plusieurs niveaux d'agrégation spatiale (sous-compteur / résidu →
-bâtiment → poste). Le dépôt sert de bac à sable : données synthétiques, CPU local. Le plan est écrit pour être transposé
-au TSFM « Tiny » (AI.Grids, Pipeline B de la thèse) sur données réelles et sur Jean Zay.
+**Objectif.** Figer, selon une démarche L → B → A, l'architecture d'un squelette transformer léger (≈ 2 M de paramètres)
+destiné à la prévision court terme de la consommation à plusieurs niveaux d'agrégation spatiale : sous-compteur / résidu,
+bâtiment, poste. Ce dépôt est un bac à sable (données synthétiques, CPU local). Le plan est écrit pour être transposé au
+TSFM « Tiny » (AI.Grids, Pipeline B de la thèse), sur données réelles et sur Jean Zay.
 
-Le programme **ne traite pas** le dimensionnement : la taille finale sera fixée par une étude séparée qui viendra après,
-à architecture, horizon (48) et contexte (336) figés ici. Le programme ne produit **aucune** affirmation sur
-« l'architecture d'un TSFM généraliste ». Toutes les affirmations A sont conditionnelles à l'échelle (≈ 2 M, contrôle
-à 0,5 M) et au corpus synthétique D.
+Ce programme **ne traite pas** le dimensionnement : une étude séparée, menée ensuite, fixera la taille à architecture,
+horizon (48) et contexte (336) figés ici. Il ne produit **aucune** affirmation sur « l'architecture d'un TSFM
+généraliste ». Toute affirmation A est conditionnelle : échelle ≈ 2 M (contrôle à ≈ 1 M), corpus synthétique D, ratio
+tokens/paramètres déclaré, ordre des axes (P3).
 
-**Exigences d'architecture qui guident tous les cycles** (contexte, annexe B §0) :
-- **Backbone interchangeable** : tokenisation (patchs + normalisation par instance + encodages calendaires), tête
-  quantile (9 quantiles) et loss (pinball) sont communes. Le backbone est un module remplaçable, pour qu'un jumeau
-  MLP-Mixer (type TTM) suive la même méthodologie plus tard.
-- **Canal de covariables futures connues** présent mais désactivé (DR, météo, plus tard), pour qu'on puisse les ajouter
-  sans refonte.
-- **Device paramétrable** : le code ne suppose rien du matériel, pour pouvoir passer sur GPU sans modification.
-- **Trajectoire** : multi-échelle (ici), puis multi-tâches ENR, puis multimodal (hors de ce plan). Le choix de l'axe (c)
-  doit rester extensible à des tâches hétérogènes.
+**Exigences d'architecture qui valent pour tous les cycles** (annexe B §0)
+- **Backbone interchangeable** : tokenisation (patchs, normalisation par instance sur le contexte seul, encodages
+  calendaires), tête quantile (9 quantiles) et loss pinball sont communes. Le backbone est un module remplaçable, pour
+  qu'un jumeau MLP-Mixer (type TTM) puisse suivre plus tard la même méthodologie.
+- **Canal de covariables futures connues** présent mais désactivé (DR et météo viendront plus tard), pour éviter une
+  refonte à ce moment-là.
+- **Device paramétrable** : le code ne fait aucune hypothèse sur le matériel, pour passer sur GPU sans modification.
+- **Trajectoire** : multi-échelle (ce programme), puis multi-tâches ENR, puis multimodal. La solution retenue pour l'axe (c)
+  doit pouvoir s'étendre à des tâches hétérogènes.
 
 **Livrables**
-1. `notes/` : note de littérature qui classe les ablations publiées par force de preuve. Elle définit aussi
-   précisément l'axe (a).
-2. Générateur hiérarchique synthétique, protocole d'évaluation (métriques par niveau, bootstrap par blocs, cohérence),
-   réconciliation sur la médiane, et **journal de runs** réutilisable par l'étude de dimensionnement.
-3. Squelette de référence et benchmark B (zero-shot et références en domaine).
-4. Trois ablations A (axes c, b, a), le 2×2 conditionnel (c × b) et un contrôle d'échelle sur l'axe gagnant.
-5. Un rapport de synthèse par cycle (`/analyse`) et une décision finale : la configuration d'architecture figée pour
+1. Des notes dans `notes/` : littérature classée par force de preuve, définition de l'axe (a), fiches des modèles B.
+2. Le socle : générateur hiérarchique synthétique ; protocole d'évaluation (métriques par niveau, bootstrap hiérarchique
+   par blocs, fonction de décision, cohérence) ; réconciliation sur la médiane ; **journal de runs** réutilisable par
    l'étude de dimensionnement.
+3. Un squelette de référence, avec la mesure de l'effet minimal détectable, et le benchmark B (zero-shot et références
+   entraînées en domaine).
+4. Les ablations A (axes c, b, a), le 2×2 conditionnel c × b, un contrôle d'échelle, et une **évaluation finale unique
+   sur le test**.
+5. Un rapport `/analyse` par cycle et une décision finale : la configuration figée pour l'étude de dimensionnement.
 
 ## 2. Questions de recherche
-- **Q1 (L)** : que disent les ablations publiées par les auteurs (Chronos-2, TimesFM-3, Toto-2.0, Moirai 2.0, TiRex,
-  TTM-r2, et les travaux de prévision hiérarchique neuronale) sur les points suivants : masque causal ou bidirectionnel,
-  décodage autorégressif ou en une passe, attention de groupe ou inter-séries, apprentissage conjoint de plusieurs
-  niveaux d'agrégation ? Pour chacune : un seul facteur varie-t-il, à budget égal, à quelle échelle ?
-- **Q2 (B)** : sur notre corpus synthétique hiérarchique, en zero-shot, quels scores atteignent les TSFM existants
-  à chaque niveau, en mode univarié et en mode groupé par sous-arbre ? Comment se placent-ils par rapport à des
-  références entraînées en domaine (squelette, LightGBM) et à des modèles pré-entraînés de taille comparable ?
-- **Q3 (A, axe c)** : à budget total égal, un modèle multi-tâches unique pour tous les niveaux fait-il mieux qu'un
-  modèle par niveau, avec ou sans réconciliation a posteriori sur la médiane ?
-- **Q4 (A, axe b)** : à budget égal, ajouter à l'attention temporelle une attention de groupe (groupe = sous-arbre)
-  améliore-t-il les prévisions ? Si (b) et (c) passent tous deux le seuil, y a-t-il une interaction (2×2) ?
-- **Q5 (A, axe a)** : sur le facteur désigné par C0 (masque causal ou bidirectionnel, **ou** décodage AR ou une passe,
-  l'autre restant fixé), y a-t-il un effet à budget égal ?
-- **Q6 (A, M1)** : l'effet de l'axe gagnant se maintient-il quand on divise la taille du squelette par 4 ?
+- **Q1 (L)** : que montrent les ablations publiées par les auteurs (Chronos-2, TimesFM-3, Toto-2.0, Moirai 2.0, TiRex,
+  TTM-r2, travaux de prévision hiérarchique neuronale) sur les choix suivants : masque causal ou bidirectionnel ;
+  décodage autorégressif ou en une passe ; attention de groupe ou inter-séries ; apprentissage conjoint de plusieurs
+  niveaux d'agrégation ? Pour chacune : un seul facteur varie-t-il, à budget égal, et à quelle échelle ?
+- **Q2 (B)** : sur D, en zero-shot, quels scores les TSFM existants obtiennent-ils à chaque niveau, en mode univarié et en
+  mode groupé par sous-arbre ? Comment se situent-ils par rapport aux références entraînées en domaine (squelette,
+  LightGBM) ?
+- **Q3 (A, axe c)** : à budget total égal et à tokens par niveau égaux, un modèle multi-tâches unique pour tous les niveaux
+  fait-il mieux (WQL) que trois modèles par niveau ? Ensuite, sur l'architecture retenue, une réconciliation a posteriori
+  de la médiane (BU, MinT) améliore-t-elle le MASE et la cohérence ?
+- **Q4 (A, axe b)** : à budget égal, ajouter une attention de groupe à l'attention temporelle améliore-t-il le WQL ? Si le
+  2×2 est déclenché, quelle est la meilleure des 4 cellules ?
+- **Q5 (A, axe a)** : sur le facteur désigné en C0 (masque causal/bidirectionnel **ou** décodage AR/une passe, l'autre
+  restant fixé), y a-t-il un effet à budget égal ?
+- **Q6 (A, M1)** : l'effet de l'axe désigné à l'avance (§4) se maintient-il à ≈ 1 M ?
 
 ## 3. Corrections méthodologiques
 | # | Problème relevé | Correction proposée | Décision de l'utilisateur |
 |---|---|---|---|
-| M1 | Les conclusions d'ablation dépendent de l'échelle | Affirmations A conditionnelles (« à S paramètres, sur D ») ; l'axe gagnant est recomparé à une 2e taille | Acceptée. Volume de données fixe. Toto-2.0 (4 M → 2,5 Md, une recette) sert de repère d'échelle en L. **Voir P1** (2e taille = ÷4 plutôt que ×4, pour le budget CPU) |
-| M2 | Aucun critère de décision | Critère fixé avant tout run (§4, ligne « Critère ») | Acceptée |
-| M3 | « Budget égal » non défini | Paramètres égaux (±5 %) et mêmes tokens d'entraînement ; FLOPs rapportés ; contrôle à FLOPs égaux si l'écart dépasse 20 % | Acceptée, avec un ajout : budget de réglage identique par bras (sweep LR à 3 valeurs, sélection sur la validation, seed fixe), puis 5 seeds sur le meilleur LR |
-| M3+ | Ajout de l'utilisateur | **Journal de runs** unique : config, nombre de paramètres, tokens vus, FLOPs, temps réel, matériel, seed, métriques par niveau ; format repris tel quel par l'étude de dimensionnement | Ajout de l'utilisateur |
-| M4 | Zero-shot et entraînement en domaine mélangés | B est un repère, pas une course. Les deux protocoles sont rapportés côte à côte sans être mélangés. Références en domaine au même budget | Acceptée, avec un ajout : zero-shot de taille comparable (Toto-2.0-4m/22m, TTM-r2 ≈ 1 M), pour séparer l'effet du pré-entraînement de celui de la taille |
-| M5 | Contamination des corpus de pré-entraînement | Test principal sur données synthétiques, non contaminées par construction | Acceptée. Tout jeu réel futur passera par TSFMAudit |
-| M6 | Pas de baseline de réconciliation | Trois bras : par niveau / par niveau + réconciliation / multi-tâches ; mesure de cohérence | Acceptée, point central. Réconciliation (BU, MinT) et cohérence ‖S·ŷ_bas − ŷ_agrégé‖ normalisée **sur la médiane** ; réconciliation probabiliste hors périmètre. **Voir P2** (conséquence sur la métrique de décision de l'axe c) |
-| M7 | L'approche OFAT ignore les interactions | Un 2×2 conditionnel attention de groupe × multi-tâches | Acceptée |
-| M8 | Puissance statistique | 5 seeds, test apparié | Acceptée. Bootstrap apparié **par blocs de jours contigus** |
-| M9 | Versions des modèles incertaines | C0 vérifie | Correction de l'utilisateur : TimesFM-3 existe (Google Research, 31/08/2026, 330 M, decoder-only, multivarié, covariables passées et futures connues, poids sous licence non commerciale, à signaler). Toto-2.0 (Datadog, mai 2026, 4 M → 2,5 Md). C0 revérifie licences et versions |
-| M10 | Dépendances hors règles (numpy/pandas) | Extra optionnel `[tsfm]` ; smoke run sans torch | Acceptée. toto2 exige Python ≥ 3.12 (environnement actuel : 3.13) ; environnement séparé si un paquet l'impose |
-| **P1** | *Nouveau, issu de la planification.* Une 2e taille ×4 (≈ 8 M) coûte environ 4× plus de calcul par run, et dépasse la règle des 10 min par run et le plafond de 10 h | Faire le contrôle d'échelle **vers le bas** (≈ 0,5 M, ÷4) en local. Le contrôle ×4 vers le haut est reporté sur Jean Zay avec l'étude de dimensionnement | **À décider** |
-| **P2** | *Nouveau, issu de M6.* La métrique principale (WQL) n'est pas définie pour le bras « + réconciliation », qui ne produit qu'une médiane cohérente | Axe c : décision à trois bras sur le **MASE de la médiane** (et la cohérence). Le WQL départage seulement « par niveau » et « multi-tâches ». Une translation des quantiles par le delta de réconciliation peut être rapportée à titre **exploratoire**, sans servir à décider | **À décider** |
-| **P3** | *Nouveau.* Les axes b et c sont testés avec le facteur (a) fixé à sa valeur de référence. Leurs résultats sont donc conditionnels à ce choix, et l'ordre de priorité c > b > a l'impose | Valeur de référence de (a) fixée en C0 à partir de L. La conditionnalité est écrite dans toutes les affirmations de C3 et C4 | **À décider** (proposition : référence bidirectionnelle à une passe, type Chronos-2 ; c'est la plus simple et elle évite l'accumulation d'erreur AR — à confirmer par C0) |
-| **P4** | *Nouveau.* Avec un modèle multi-tâches, la pondération des niveaux dans la loss peut favoriser un bras | Pondération fixée et déclarée : moyenne des losses moyennes par niveau (poids égal par niveau, séries normalisées par instance). Non réglée | **À décider** |
+| M1 | Les conclusions dépendent de l'échelle | Affirmations A conditionnelles ; comparaison refaite à une 2e taille pour un axe | Acceptée. Volume de données fixe. Toto-2.0 sert de repère d'échelle en L. **Voir P1** pour la 2e taille |
+| M2 | Pas de critère de décision | Critère fixé avant tout run (§4) | Acceptée |
+| M3 | « Budget égal » non défini | Paramètres ±5 %, mêmes tokens, FLOPs rapportés, contrôle à FLOPs égaux si l'écart dépasse 20 % | Acceptée. En plus : même budget de réglage pour chaque bras (sweep LR à 3 valeurs, sélection sur val-A, seed fixe), puis 5 seeds au meilleur LR |
+| M3+ | Ajout de l'utilisateur | **Journal de runs** unique : config, nombre de paramètres, tokens vus, ratio tokens/paramètres, FLOPs, temps réel, matériel, seed, LR, métriques par niveau ; format repris par l'étude de dimensionnement | Ajout de l'utilisateur |
+| M4 | Zero-shot et entraînement en domaine mélangés | B sert de repère, les protocoles sont rapportés côte à côte | Acceptée. Ajout de modèles pré-entraînés de taille comparable (Toto-2.0-4m/22m, TTM-r2 ≈ 1 M) **comme repères de systèmes**. Leur comparaison avec le squelette entraîné en domaine n'attribue l'écart ni au pré-entraînement ni à la taille (B). Une telle attribution demanderait une ablation A (même squelette, avec ou sans pré-entraînement), hors périmètre |
+| M5 | Contamination | Test principal sur données synthétiques | Acceptée. Pour les jeux réels futurs : TSFMAudit |
+| M6 | Pas de baseline de réconciliation | Réconciliation comparée au multi-tâches, mesure de cohérence | Acceptée, point central. Réconciliation et cohérence ‖S·ŷ_bas − ŷ_agrégé‖ normalisée **sur la médiane** seulement ; réconciliation probabiliste hors périmètre. **Voir P2** |
+| M7 | OFAT ignore les interactions | 2×2 conditionnel c × b | Acceptée |
+| M8 | Puissance statistique | 5 seeds, test apparié | Acceptée. Bootstrap par **blocs de jours contigus** ; voir §4 « Inférence » et le contrôle de l'effet minimal détectable en C2 |
+| M9 | Versions incertaines | Vérification en C0 | Correction de l'utilisateur : TimesFM-3 (Google Research, 31/08/2026, 330 M, decoder-only, multivarié, covariables, poids non commerciaux à signaler) ; Toto-2.0 (Datadog, mai 2026, de 4 M à 2,5 Md). C0 revérifie |
+| M10 | Dépendances | Extra `[tsfm]`, smoke run sans torch | Acceptée. toto2 demande Python ≥ 3.12 (environnement : 3.13). Environnement séparé si nécessaire |
+| **P1** | 2e taille ×4 (≈ 8 M) incompatible avec le CPU (runs > 10 min, plafond de 10 h). 0,5 M (÷4) sortirait de la gamme Tiny (1 à 10 M) | Contrôle à **≈ 1 M (÷2)**, dans la gamme. Contrôle ×4 vers le haut sur Jean Zay avec l'étude de dimensionnement. Conséquence écrite à l'avance : si l'effet ne se maintient pas, le choix est marqué « dépendant de l'échelle, à retester dans l'étude de dimensionnement » | **À décider** |
+| **P2** | Le WQL n'est pas défini pour une médiane réconciliée. Mélanger les métriques rendrait la décision de C3 ambiguë | Séparer **deux décisions** dans C3. (i) Architecture (partage ou par niveau) : sur le **WQL**, bras non réconciliés, comme pour b et a. (ii) Post-traitement (aucun / BU / MinT), appliqué aux **deux** architectures : sur le **MASE de la médiane**, avec la cohérence rapportée. Si une réconciliation est retenue, l'architecture figée produit ses quantiles non réconciliés et une médiane réconciliée, déclarée comme telle (les quantiles ne sont pas cohérents). La translation des quantiles est rapportée à titre exploratoire seulement | **À décider** |
+| **P3** | Les axes b et c sont testés avec (a) fixé : résultats conditionnels | Valeur de référence de (a) fixée en C0, conditionnalité écrite dans E6 à E9. Proposition : bidirectionnel, en une passe (type Chronos-2), **par simplicité**. L'argument « évite l'accumulation d'erreur AR » est à étayer en C0 (niveau L, en précisant si une ablation publiée le montre) ou à retirer | **À décider** après C0 |
+| **P4** | En multi-tâches, la pondération et l'échantillonnage des niveaux peuvent favoriser un bras | Même nombre de tokens **par niveau** dans les bras 1 et 3 (1/3 du budget par niveau, échantillonnage stratifié par niveau). Loss en moyenne des pertes moyennes par niveau. Non réglé. Condition déclarée : le niveau poste ne compte que 12 (ou 8) séries, ce qui avantage structurellement le partage | **À décider** |
+| **P5** | *(bloquant du relecteur)* Décider C3 à C5 sur le test violerait « le test ne sert qu'à l'évaluation finale » | Validation coupée en deux. **val-A** : sweep LR, résidus pour MinT, early stopping éventuel. **val-B** : application du critère §4 pour toutes les décisions (C3, C4, 2×2, C5). **Test** lu **une seule fois**, à la fin de C5, toutes décisions figées, pour rapporter E6 à E11 | **À décider** (fortement recommandé) |
+| **P6** | Saisons des splits non définies : val et test risquaient de tomber hors chauffe | Début le **2025-05-01**, 730 jours. Train : 2025-05-01 → 2026-09-30 (518 j, un hiver complet). val-A : 2026-10 (31 j, mi-saison). val-B : 2026-11-01 → 2027-01-15 (76 j, chauffe). Test : 2027-01-16 → 2027-04-30 (105 j, chauffe puis fin de chauffe) | **À décider** |
+| **P7** | Effet minimal détectable inconnu : avec environ 76 jours de val-B, un écart de 2 % pourrait être indétectable, et toutes les ablations finiraient « non concluantes » | **4 origines par jour** (00:00, 06:00, 12:00, 18:00) sur val-B et test, bootstrap par blocs de jours. L'effet minimal détectable est mesuré en C2 sur les 5 seeds de référence. S'il dépasse 2 %, révision avant C3 (plus de seeds, ou seuil revu) | **À décider** |
+| **P8** | ≈ 2 M paramètres en ≈ 5 à 10 min CPU, c'est probablement ≪ 1 token par paramètre : un sous-entraînement marqué peut inverser les classements | Ratio tokens/paramètres journalisé. Courbe d'apprentissage de la référence en C2. Dans chaque ablation, contrôle de stabilité du classement à ×2 tokens (1 seed par bras). Condition écrite dans E6 à E10. Sinon : réduire la taille de référence ou allonger les runs au-delà de 10 min avec accord | **À décider** |
+| **P9** | Lien avec les règles du dépôt : `data.md` impose `make_household_load` ; `compute.md` réserve `experiments/registry.csv` au runner | C1 met à jour `data.md` (générateur hiérarchique autorisé, **avec votre accord**). Le journal est un **nouveau fichier `experiments/runs.csv`**, une ligne par run, écrit par le runner seul. `registry.csv` reste à une ligne par expérience | **À décider** |
 
 ## 4. Inputs validés
-Ces réponses et valeurs par défaut sont réutilisées par `/spec` : ne pas reposer ces questions.
+Réponses et valeurs par défaut acceptées, réutilisées par `/spec` : ne pas reposer ces questions. Les lignes marquées (P…)
+dépendent d'une proposition encore à décider.
 
 | Rubrique | Valeur | Source |
 |---|---|---|
-| Cadre | Bac à sable : synthétique, CPU local. Plan transposable à la thèse. Jean Zay réservé à la suite. Aucune donnée réelle confidentielle | utilisateur |
-| Hiérarchie | Arbre poste → bâtiment → {sous-compteurs + 1 nœud « non sous-compté » (résidu)}, avec des sommes exactes. **≥ 8 postes** (Q2a). Proposition de dimensionnement à valider en C1 : **12 postes × 6 bâtiments × (3 sous-compteurs + 1 résidu)** = 12 + 72 + 288 = **372 séries** | utilisateur (≥ 8) / proposition (12×6×4) |
-| Hétérogénéité | Profils résidentiel et tertiaire ; thermosensibilité pilotée par une température synthétique (générée et stockée, **non fournie** aux modèles dans ce plan) | utilisateur |
-| Période | 730 jours au pas de 30 min (2 ans, pour couvrir deux saisons de chauffe) | proposition (C1) |
-| Split | Temporel contigu 70 / 15 / 15 (≈ 511 / 110 / 110 jours), identique pour toutes les séries | défaut accepté |
-| Multi-échelle | Spatiale seulement, pas de 30 min. Multi-résolution temporelle reportée | utilisateur |
-| Contexte / horizon | 336 / 48 pas, figés ici et repris dans l'étude de dimensionnement. Horizon d'une semaine reporté (limite déclarée) | utilisateur |
-| Origines d'évaluation | Une par jour de test, à heure fixe (00:00), identiques pour tous les modèles. Sous-ensemble fixe pour B si le coût CPU l'impose (ex. 1 jour sur 4) ; les modèles A sont alors aussi scorés sur ce sous-ensemble pour la comparaison avec B | proposition |
-| Sortie | 9 quantiles (0,1 … 0,9) ; médiane = quantile 0,5 | utilisateur |
-| Covariables | Aucune dans ce plan (DR exclue). Canal de covariables futures connues présent mais désactivé. Encodages calendaires identiques dans tous les bras | utilisateur |
-| Fixés dans tous les bras | Tokenisation par patchs, normalisation par instance (contexte seul), tête quantile, loss pinball, encodages calendaires, contexte et horizon | utilisateur |
-| Métrique principale | WQL/CRPS, normalisé par le naïf J-7 série par série, agrégé par moyenne géométrique par niveau, puis entre niveaux (poids égal par niveau) | défaut accepté |
-| Métriques secondaires | MASE, NRMSE (continuité avec les travaux antérieurs) ; cohérence sur la médiane | utilisateur |
-| **Critère** | Option retenue si : gain ≥ 2 % sur l'agrégat **et** IC à 95 % (bootstrap apparié par blocs de jours contigus) qui exclut 0 **et** aucun niveau dégradé de plus de 2 % (évalué avec IC, même bootstrap) **et** FLOPs ≤ +20 %. Sinon : « non concluant » ou « rejeté », rapporté comme tel | défaut accepté + utilisateur |
-| Seeds | 5 seeds sur le meilleur LR ; sweep LR à 3 valeurs, seed fixe, sélection sur la validation | utilisateur |
-| Budget égal | Paramètres ±5 %, mêmes tokens d'entraînement, FLOPs rapportés (contrôle à FLOPs égaux si écart > 20 %) | M3 |
-| Taille | Squelette de référence ≈ 2 M ; contrôle d'échelle à ≈ 0,5 M (P1) | utilisateur / P1 |
-| Calcul | CPU local, device paramétrable. Viser ≈ 5 min par run d'ablation, plafond 10 min. Plafond du programme ≈ 10 h CPU. Chaque lot est soumis à l'utilisateur avec une estimation | utilisateur |
-| Dépendances | Extra optionnel `[tsfm]` (torch CPU, paquets des modèles, lightgbm) ; environnement séparé si nécessaire. Smoke run sans torch | utilisateur |
+| Cadre | Bac à sable : synthétique, CPU local, plan transposable. Jean Zay réservé à la suite. Aucune donnée confidentielle | utilisateur |
+| Hiérarchie | Poste → bâtiment → {sous-compteurs + 1 nœud résidu « non sous-compté »}, avec des sommes exactes. **≥ 8 postes**. Deux options présentées en C1 avec leur coût mesuré : **(A)** 12 postes × 6 bâtiments × (3 + 1) = 372 séries ; **(B)** 8 postes × 12 bâtiments × (3 + 1) = 488 séries, avec des postes plus agrégés (plus de contraste d'échelle) mais moins nombreux. Défaut : A | utilisateur (≥ 8) / proposition |
+| Hétérogénéité | Profils résidentiel et tertiaire ; thermosensibilité via une température synthétique, générée et stockée mais **non fournie** aux modèles | utilisateur |
+| Période, splits (P6) | 2025-05-01 + 730 j ; train / val-A / val-B / test contigus, dates au §3 P6 ; identiques pour toutes les séries | P6 |
+| Usage des splits (P5) | val-A : LR et résidus MinT ; val-B : toutes les décisions ; test : une seule lecture, en fin de C5 | P5 |
+| Multi-échelle | Spatiale seulement, pas de 30 min | utilisateur |
+| Contexte / horizon | 336 / 48, figés et repris par l'étude de dimensionnement ; horizon d'une semaine reporté (limite) | utilisateur |
+| Origines (P7) | 4 par jour (00:00, 06:00, 12:00, 18:00) sur val-B et test, identiques pour tous les modèles. Pour B, sous-ensemble fixe défini en C1 (1 origine par jour à 00:00 sur le test) si le coût CPU l'impose ; les modèles A y sont aussi scorés pour la comparaison | P7 |
+| Sortie | 9 quantiles (0,1 … 0,9) ; médiane = q0,5 | utilisateur |
+| Covariables | Aucune. Canal de covariables futures connues présent et désactivé. Encodages calendaires identiques dans tous les bras | utilisateur |
+| Fixés dans tous les bras | Patchs, normalisation par instance, tête quantile, loss pinball, calendaire, contexte et horizon, **batchs construits par sous-arbre de poste dès la référence C2** (même échantillonnage pour tous les bras de C3 à C5) | utilisateur + relecture |
+| Stratégie de référence | Multi-tâches (un modèle pour tous les niveaux, plongement de niveau, P4). Elle sert directement de bras 3 en C3 | relecture |
+| Métriques | **WQL** (9 quantiles), rapport WQL_modèle / WQL_J-7 par série. **MASE** sur la médiane, échelle = MAE du naïf saisonnier m = 336 (J-7) sur la fenêtre de contexte, sans autre normalisation. **NRMSE** = RMSE / moyenne de y sur l'horizon, par série. Pour chaque métrique : moyenne géométrique sur les séries d'un niveau, puis moyenne géométrique des 3 niveaux (poids égal). Cohérence : ‖S·ŷ_bas − ŷ_agrégé‖₁ / ‖y_agrégé‖₁ sur la médiane, par niveau agrégé | défaut accepté + relecture |
+| Gain | g = 1 − score_variante / score_référence, calculé sur val-B (décision) puis sur le test (rapport final) | défaut |
+| Inférence | Bootstrap hiérarchique apparié : rééchantillonnage des seeds (5, avec remise), puis des blocs de 7 jours contigus ; 2 000 tirages ; IC à 95 % percentile. Les mêmes tirages servent à tous les bras comparés | relecture + utilisateur |
+| **Critère** | **Retenu** si g_agrégé ≥ 2 % (estimation ponctuelle), borne basse de l'IC(g_agrégé) > 0, et aucun niveau en **dégradation avérée** (g_niveau < −2 % **et** borne haute de l'IC(g_niveau) < 0). **Rejeté** si la borne haute de l'IC(g_agrégé) < 0 ou si un niveau est en dégradation avérée. **Non concluant** sinon : on garde alors la variante la plus simple ou la moins coûteuse, en le déclarant comme un choix par défaut. **FLOPs** : si l'écart dépasse +20 %, la décision se prend sur le contrôle à FLOPs égaux, sans rejet automatique | défaut accepté + utilisateur + relecture |
+| Comparaisons prédéclarées | C3 (i) : bras 3 contre bras 1 (WQL). C3 (ii) : pour l'architecture retenue, meilleur post-traitement (BU, MinT) contre aucun (MASE). C4 : b contre réf. C5 : a contre réf. Aucune autre paire n'est décisionnelle | relecture |
+| Seeds | Sweep LR à 3 valeurs (seed fixe, val-A), puis 5 seeds au meilleur LR. Zero-shot déterministe : 1 run (le dire). Zero-shot échantillonné : 1 seed, sauf Toto-2.0-22m sur 3 seeds pour vérifier que la variance d'échantillonnage est négligeable (justification écrite) | utilisateur + relecture |
+| Budget égal | Paramètres ±5 %, mêmes tokens (par niveau, P4), FLOPs rapportés. Règle d'ajustement : **largeur du FFN (d_ff)**, profondeur, d_model et têtes fixés | M3 + relecture |
+| Taille | Référence ≈ 2 M ; contrôle d'échelle à ≈ 1 M (P1), sur un axe **désigné à l'avance** : (c) s'il est retenu, sinon (b), sinon (a). Si aucun n'est retenu, pas de contrôle (le dire) | utilisateur + P1 |
+| Calcul | CPU local, device paramétrable ; ≈ 5 min visé, 10 min au maximum par run ; plafond du programme ≈ 10 h ; chaque lot est soumis avec une estimation mesurée | utilisateur |
+| Dépendances | Extra `[tsfm]` (torch CPU, paquets des modèles, lightgbm), environnement séparé si nécessaire ; smoke run sans torch | utilisateur |
+| Journal (P9) | `experiments/runs.csv` (une ligne par run, runner seul) | P9 |
 | Axes (priorité) | (c) > (b) > (a). Patching et loss fixés | utilisateur |
-| Benchmark B | Chronos-2, TimesFM-3, Toto-2.0 (4m, 22m, 313m), TTM-r2 ; Moirai 2.0 et TiRex si coût CPU raisonnable. Plus J-1, J-7, squelette en domaine, LightGBM à lags (en domaine). Chronos-2, TimesFM-3 et Toto en mode univarié **et** groupé par sous-arbre | utilisateur |
-| Contamination | Synthétique : nulle par construction. Pour les jeux réels futurs : TSFMAudit | utilisateur |
-| Licences | Les poids TimesFM-3 sont non commerciaux, ce qui va pour la recherche et doit être signalé. Les autres sont vérifiés en C0 | utilisateur |
+| Benchmark B | Chronos-2, TimesFM-3, Toto-2.0 (4m, 22m, 313m), TTM-r2 ; Moirai 2.0 et TiRex si leur coût CPU est raisonnable. Plus J-1, J-7, squelette de référence (en domaine) et LightGBM à lags (en domaine). Chronos-2, TimesFM-3 et Toto en mode univarié **et** groupé par sous-arbre | utilisateur |
+| Ordre de coupe B (si budget) | 1. Toto-313m groupé ; 2. TimesFM-3 groupé ; 3. Moirai 2.0 / TiRex ; 4. passage au sous-ensemble d'origines. Jamais d'origines différentes entre modèles | relecture |
+| Contamination | Nulle par construction (synthétique). TSFMAudit pour le réel | utilisateur |
+| Licences | Poids TimesFM-3 non commerciaux (recherche OK, à signaler) ; autres modèles vérifiés en C0 | utilisateur |
 
 ## 5. Matrice de preuves
-| # | Affirmation visée | Niveau exigé | Cycle | Statut | Preuve |
+Condition commune à tous les E de niveau A, dite « conditions D » : ≈ 2 M de paramètres, corpus synthétique D (hiérarchie
+retenue en C1), contexte 336, horizon 48, ratio tokens/paramètres déclaré, décision sur val-B, chiffres rapportés sur le
+test.
+
+| # | Affirmation visée | Niveau | Cycle | Statut | Preuve |
 |---|---|---|---|---|---|
-| E1 | « Les auteurs de M rapportent que [masque bidirectionnel / décodage une passe / attention de groupe / apprentissage multi-niveaux] aide, [à budget égal ou non], à l'échelle S » — une ligne par élément | L | C0 | à faire | |
-| E2 | « Le modèle M obtient, en zero-shot, un WQL relatif à J-7 de X au niveau k sur le corpus synthétique D » | B | C2 | à faire | |
-| E3 | « Dans la famille Toto-2.0 (une seule recette), le score zero-shot évolue ainsi de 4m à 313m sur D » — comparaison de systèmes, sans attribution à la taille seule hors de cette famille | B | C2 | à faire | |
-| E4 | « En mode groupé par sous-arbre, le modèle M obtient X contre Y en univarié » — indice externe sur l'axe b, **sans valeur causale** pour notre architecture | B | C2 | à faire | |
-| E5 | « Le squelette de référence (≈ 2 M, en domaine) obtient X, contre Y pour les TSFM zero-shot et Z pour LightGBM » — protocoles distincts, rapportés côte à côte | B | C2 | à faire | |
-| E6 | « À ≈ 2 M de paramètres, sur D, avec (a) à sa valeur de référence, un modèle multi-tâches unique [améliore / n'améliore pas] le MASE de la médiane par rapport à un modèle par niveau, avec ou sans réconciliation (BU, MinT), et donne une cohérence de C » | A | C3 | à faire | |
-| E7 | « À ≈ 2 M, sur D, ajouter une attention de groupe (sous-arbre) à l'attention temporelle [améliore / n'améliore pas] le WQL de X % [IC] » | A | C4 | à faire | |
-| E8 | « L'effet de l'attention de groupe [dépend / ne dépend pas] de la stratégie hiérarchique (interaction 2×2) » — seulement si E6 et E7 passent le seuil | A | C4 | à faire (conditionnel) | |
-| E9 | « À ≈ 2 M, sur D, [facteur désigné en C0] [améliore / n'améliore pas] le WQL » | A | C5 | à faire | |
-| E10 | « L'effet de [axe gagnant] se maintient (ou non) à ≈ 0,5 M » — robustesse à l'échelle vers le bas uniquement (P1) | A | C5 | à faire | |
-| E11 | « Configuration retenue pour l'étude de dimensionnement : … » — **décision** fondée sur E6–E10, pas une affirmation causale nouvelle ; conditions (échelle, D, horizon 48, contexte 336) écrites | décision | C5 | à faire | |
+| E1 | « Les auteurs de M rapportent que [élément] aide, [à budget égal ou non], à l'échelle S » — une ligne par élément, avec sa classe de preuve | L | C0 | à faire | |
+| E2 | « Le modèle M obtient en zero-shot un WQL relatif à J-7 de X au niveau k sur D » | B | C2 | à faire | |
+| E3 | « Dans la famille Toto-2.0 (une seule recette), le score zero-shot évolue ainsi de 4m à 313m sur D » — sans attribution à la taille en dehors de cette famille | B | C2 | à faire | |
+| E4 | « En mode groupé par sous-arbre, M obtient X contre Y en univarié » — indice externe sur (b), sans valeur causale pour notre architecture | B | C2 | à faire | |
+| E5 | « Le squelette de référence (en domaine) obtient X, contre Y pour les TSFM zero-shot et Z pour LightGBM » — protocoles distincts, sans attribution au pré-entraînement ni à la taille | B | C2 | à faire | |
+| E6 | « Dans les conditions D, avec (a) = [réf.] et b = off, à paramètres totaux égaux (±5 %) et tokens par niveau égaux, pondération P4 : un modèle multi-tâches unique [améliore / n'améliore pas] le WQL de X % [IC] par rapport à trois modèles par niveau (≈ 0,67 M chacun). Condition : 12 (ou 8) séries au niveau poste » | A | C3 | à faire | |
+| E6b | « Sur l'architecture retenue en C3, la réconciliation [BU/MinT] de la médiane [améliore / n'améliore pas] le MASE de X % [IC] et ramène la cohérence de C₀ à C₁ » — affirmation sur un post-traitement, pas sur l'architecture | A | C3 | à faire | |
+| E7 | « Dans les conditions D, avec (a) = [réf.] et la stratégie [C3], à paramètres égaux (±5 %, ajustement de d_ff) et mêmes tokens : ajouter une attention de groupe [définition] [améliore / n'améliore pas] le WQL de X % [IC] » | A | C4 | à faire | |
+| E8 | « Parmi les 4 cellules du 2×2 (c × b), la meilleure selon le critère §4 est … ; l'interaction est rapportée de façon descriptive » — seulement si le 2×2 est déclenché | A | C4 | à faire (conditionnel) | |
+| E9 | « Dans les conditions D, sur la configuration retenue après C4, avec [autre facteur] fixé : [facteur C0] [améliore / n'améliore pas] le WQL de X % [IC] » | A | C5 | à faire | |
+| E10 | « L'effet de [axe désigné] se maintient (ou non) à ≈ 1 M, à volume de données égal » — conséquence prévue au §3 P1 | A | C5 | à faire | |
+| E11 | « Configuration retenue pour l'étude de dimensionnement : … » — **décision** fondée sur E6 à E10, avec ses conditions ; ce n'est pas une affirmation causale nouvelle | décision | C5 | à faire | |
 
 ## 6. Cycles
 | Cycle | Objectif (une décision) | Dépend de | Commandes | Budget | Critère de sortie | État |
 |---|---|---|---|---|---|---|
-| C0 | Valeur de référence et définition de l'axe (a) ; modèles et versions du benchmark B ; design de l'attention de groupe et du multi-tâches | — | /research ×4 | ≈ 2–3 h de travail agents, 0 calcul | Note sourcée ; E1 rempli ; axe (a) défini ; P3 tranché par l'utilisateur | à faire |
-| C1 | Socle de données et d'évaluation figé (hiérarchie, split, métriques, bootstrap, réconciliation, journal) | C0 | /spec, /pipeline, /analyse | < 5 min de calcul (smoke runs et baselines) | Tests verts ; sommes exactes vérifiées ; J-1/J-7 scorés à tous les niveaux | à faire |
-| C2 | Squelette de référence validé et chiffres cibles B enregistrés | C1 | /spec ×2 (squelette ; benchmark), /pipeline ×2, /analyse | ≈ 3 h CPU (B : ≤ 2,5 h ; référence : ≈ 40 min) | La référence bat J-7 au-delà de l'IC à tous les niveaux ; journal rempli ; E2–E5 obtenus | à faire |
-| C3 | Stratégie hiérarchique retenue (axe c) | C2 | /spec, /pipeline, /analyse | ≈ 1,5 h CPU | Critère appliqué ; E6 statué | à faire |
-| C4 | Attention de groupe retenue ou non (axe b), plus le 2×2 conditionnel | C3 | /spec, /pipeline, /analyse | ≈ 1,5 h CPU (+ ≈ 1,5 h si 2×2) | E7 statué ; E8 statué ou « non déclenché » | à faire |
-| C5 | Axe (a), contrôle d'échelle, architecture figée | C4 | /spec, /pipeline, /analyse | ≈ 1,5 h CPU | E9, E10 statués ; E11 écrit et validé par l'utilisateur | à faire |
+| C0 | Définition et valeur de référence de l'axe (a) ; liste B ; designs de l'attention de groupe et de la tête multi-niveaux ; **P1 à P9 tranchés** | — | /research ×4 | ≈ 2 à 3 h d'agents, aucun calcul | Notes sourcées ; E1 ; axe (a) défini ; P1 à P9 tranchés par l'utilisateur | à faire |
+| C1 | Socle figé : hiérarchie, splits, métriques, inférence, fonction de décision, réconciliation, journal | C0 | /spec, /pipeline, /analyse | < 10 min de calcul | Tests verts ; sommes exactes ; J-1 et J-7 scorés ; option de hiérarchie choisie au vu du coût mesuré | à faire |
+| C2 | Référence validée et puissance connue (**bloquant pour C3**) ; cibles B enregistrées (**non bloquant**) | C1 | /spec ×2, /pipeline ×2, /analyse | ≈ 3,2 h (référence ≈ 0,7 h ; B ≤ 2,5 h) | Référence > J-7 à tous les niveaux ; effet minimal détectable ≤ 2 % (sinon révision) ; E2 à E5 | à faire |
+| C3 | Stratégie hiérarchique retenue (architecture) et post-traitement retenu | C2 (partie référence) | /spec, /pipeline, /analyse | ≈ 1,7 h | Critère appliqué à C3 (i) et C3 (ii) ; E6 et E6b statués sur val-B | à faire |
+| C4 | Attention de groupe retenue ou non, plus le 2×2 conditionnel | C3 | /spec, /pipeline, /analyse | ≈ 1,3 h (+ 0,7 h si 2×2) | E7 statué ; E8 statué ou « non déclenché » | à faire |
+| C5 | Axe (a), contrôle d'échelle, **évaluation finale unique sur le test**, architecture figée | C4, C2 (B) | /spec, /pipeline, /analyse | ≈ 1,7 h | E9 et E10 statués ; test lu une fois ; E11 validé | à faire |
 
 ### C0 — Cartographie : littérature, modèles, code existant
-- Décision attendue : (1) le facteur isolé pour l'axe (a) (masque causal/bidirectionnel **ou** décodage AR/une passe)
-  et sa valeur de référence pour C2–C4 (P3) ; (2) liste, versions, licences, besoins Python/CPU des modèles B ;
-  (3) designs de référence pour l'attention de groupe et pour la tête multi-niveaux, repris de la littérature.
+- Décisions attendues : (1) le facteur isolé pour l'axe (a), sa valeur de référence et celle de l'autre facteur (P3) ;
+  (2) liste B (versions, licences, Python, CPU) ; (3) designs de référence pour l'attention de groupe (dans chaque
+  stratégie, voir C4) et pour la tête multi-niveaux ; (4) P1, P2, P4 à P9 tranchés par l'utilisateur **avant la spec C1**,
+  qui implémente la fonction de décision.
 - Inputs pré-rédigés :
-  - `/research Ablations publiées (par les auteurs) sur le masque causal ou bidirectionnel et sur le décodage autorégressif ou en une passe dans les TSFM (Chronos-2, TimesFM-3, Toto-2.0, Moirai 2.0, TiRex, Sundial, TTM-r2) : pour chaque ablation, facteur varié, ce qui est fixé (taille, données, budget), échelle, métrique et gain chiffré ; classer en « ablation à un facteur à budget égal » / « ablation partielle » / « comparaison de systèmes ». Conclure : lequel des deux facteurs est le moins couvert et le plus plausible pour un modèle de 1 à 10 M, et proposer la valeur de référence de l'autre.`
-  - `/research Attention de groupe / inter-séries dans les TSFM (group attention de Chronos-2, attention multivariée de Toto, alternatives) et prévision hiérarchique neuronale (apprentissage conjoint multi-niveaux, réconciliation de bout en bout, réconciliation BU/MinT sur la médiane et ses limites pour les quantiles) : ablations publiées, conditions, gains ; design précis à reproduire (définition du groupe, masques, coût en FLOPs).`
-  - `/research Fiche technique de chaque modèle du benchmark B (Chronos-2, TimesFM-3, Toto-2.0 4m/22m/313m, TTM-r2, Moirai 2.0, TiRex) : version et date exacte, nombre de paramètres, licence des poids, paquet et version Python requise, support CPU, sortie (quantiles, échantillons, point), mode multivarié ou groupé disponible et comment l'appeler, longueur de contexte maximale. Plus LightGBM (quantile objective). Marquer « à vérifier » ce qui n'est pas confirmé par une source officielle.`
-  - `/research Cartographie du dépôt toyforecast : ce qui est réutilisable pour un générateur hiérarchique, des métriques par niveau, un runner étendu à des modèles torch et un journal de runs (data.py, split.py, metrics.py, benchmark.py, run_experiment.py, registry.csv).`
-- Critère de sortie : une ou plusieurs notes dans `notes/` dont chaque affirmation est sourcée ou marquée « à vérifier » ;
-  E1 rempli élément par élément avec sa classe de preuve ; proposition écrite pour l'axe (a), validée par l'utilisateur ;
-  liste B confirmée (un modèle dont la licence ou l'inférence CPU pose problème est retiré, avec la raison).
+  - `/research Ablations publiées (par les auteurs) sur le masque causal ou bidirectionnel et sur le décodage autorégressif ou en une passe dans les TSFM (Chronos-2, TimesFM-3, Toto-2.0, Moirai 2.0, TiRex, Sundial, TTM-r2) : pour chaque ablation, facteur varié, ce qui est fixé (taille, données, budget), échelle, métrique et gain chiffré ; classer en « ablation à un facteur à budget égal » / « ablation partielle » / « comparaison de systèmes ». Conclure : lequel des deux facteurs isoler pour un modèle de 1 à 10 M, et quelle valeur de référence donner à l'autre ; dire si l'argument « le décodage en une passe évite l'accumulation d'erreur AR » est soutenu par une ablation publiée.`
+  - `/research Attention de groupe / inter-séries dans les TSFM (group attention de Chronos-2, attention multivariée de Toto, alternatives) et prévision hiérarchique neuronale (apprentissage conjoint multi-niveaux, réconciliation de bout en bout, réconciliation BU/MinT sur la médiane et ses limites pour les quantiles, pondération et échantillonnage des niveaux) : ablations publiées, conditions, gains ; design précis à reproduire (définition du groupe, masques, coût en FLOPs).`
+  - `/research Fiche technique de chaque modèle du benchmark B (Chronos-2, TimesFM-3, Toto-2.0 4m/22m/313m, TTM-r2, Moirai 2.0, TiRex) : version et date exacte, nombre de paramètres, licence des poids, paquet et version Python requise, support CPU et ordre de grandeur du coût d'inférence, sortie (quantiles, échantillons, point), mode multivarié ou groupé et manière de l'appeler, contexte maximal. Plus LightGBM (objectif quantile). Marquer « à vérifier » ce qui n'est pas confirmé par une source officielle.`
+  - `/research Cartographie du dépôt toyforecast : ce qui est réutilisable pour un générateur hiérarchique, des métriques par niveau, un runner étendu à des modèles torch et un journal de runs (data.py, split.py, metrics.py, benchmark.py, run_experiment.py, registry.csv, règles data.md et compute.md).`
+- Critère de sortie : notes dans `notes/` (chaque affirmation sourcée ou marquée « à vérifier ») ; E1 rempli, élément par
+  élément, avec sa classe de preuve ; axe (a) défini et validé par l'utilisateur ; liste B confirmée, chaque retrait étant
+  motivé ; P1 à P9 tranchés et recopiés au §3 et au §4.
 - Résultat :
 
 ### C1 — Socle : hiérarchie synthétique, protocole d'évaluation, réconciliation, journal de runs
-- Décision attendue : protocole d'évaluation figé (il ne change plus jusqu'à la fin du programme) et dimensions de la
-  hiérarchie arrêtées.
+- Décision attendue : protocole figé jusqu'à la fin du programme, et option de hiérarchie (A ou B) choisie.
 - Inputs pré-rédigés :
   - `/spec` :
-    - Générateur hiérarchique synthétique : 12 postes × 6 bâtiments × (3 sous-compteurs + 1 nœud résidu « non
-      sous-compté ») = 372 séries ; bâtiment = Σ sous-compteurs + résidu ; poste = Σ bâtiments, avec des sommes exactes
-      (test d'égalité à 1e-9 près). 730 jours, pas de 30 min, une seed par génération.
-    - Hétérogénéité : profils résidentiel et tertiaire (mélange par poste), thermosensibilité via une température
-      synthétique commune avec bruit local ; température stockée mais non exposée aux modèles. DR absente.
-    - Matrice de sommation S exposée ; métadonnées (niveau, parent, type de profil) par série.
-    - Split temporel contigu 70/15/15, identique pour toutes les séries ; origines d'évaluation quotidiennes à 00:00
-      sur le test ; contexte 336, horizon 48 ; sous-ensemble fixe d'origines (1 jour sur 4) défini dès maintenant pour B.
-    - Métriques par série puis par niveau : WQL (9 quantiles), MASE et NRMSE sur la médiane, normalisés par J-7 ;
-      agrégation par moyenne géométrique par niveau puis entre niveaux (poids égal par niveau).
-    - Bootstrap apparié par blocs de jours contigus (taille de bloc à justifier dans la spec, ex. 7 jours) pour l'IC du
-      gain agrégé et par niveau ; fonction de décision qui applique le critère de §4 et renvoie
-      retenu / rejeté / non concluant.
-    - Cohérence : ‖S·ŷ_bas − ŷ_agrégé‖ normalisée (normalisation à préciser dans la spec) sur la médiane, par niveau
-      agrégé.
-    - Réconciliation sur la médiane : bottom-up et MinT (shrink), covariance estimée sur les **résidus de validation**
-      uniquement (aucune fuite du test). Réconciliation probabiliste hors périmètre (M6).
-    - Baselines J-1 et J-7 étendues aux 372 séries et à la sortie quantile (quantiles dégénérés = point, documenté).
-    - Journal de runs unique (fichier à nommer dans la spec, écrit par le runner seul) : config, hash de config, bras,
-      nombre de paramètres, tokens vus (définition à fixer : patchs d'entrée et de sortie traités), FLOPs estimés,
-      temps réel, matériel/device, seed, LR, métriques par niveau et agrégées. Format documenté pour être repris par
-      l'étude de dimensionnement.
-    - Contraintes : numpy/pandas seulement dans ce cycle ; smoke run < 30 s inchangé.
-- Critère de sortie : tests verts (sommes exactes, absence de fuite dans les splits et dans MinT, bootstrap
-  reproductible) ; J-1 et J-7 scorés sur les 372 séries ; temps de génération et d'évaluation mesurés et compatibles avec
-  le budget ; dimensions de la hiérarchie confirmées par l'utilisateur au vu de ces temps.
+    - Générateur hiérarchique : options A (12 × 6 × 4) et B (8 × 12 × 4), toutes deux implémentées sous forme de
+      paramètres. Bâtiment = Σ sous-compteurs + résidu, poste = Σ bâtiments, sommes exactes (test à 1e-9 près). Début
+      2025-05-01, 730 jours, pas de 30 min, seed explicite.
+    - Hétérogénéité : profils résidentiel et tertiaire (mélange par poste) ; température synthétique commune avec bruit
+      local, qui pilote la thermosensibilité, stockée mais non exposée aux modèles ; pas de DR.
+    - Matrice S et métadonnées par série (niveau, parent, profil) exposées.
+    - Splits train / val-A / val-B / test (dates P6) et rôle de chacun (P5), avec un test qui vérifie qu'aucune fonction
+      de décision ne lit le test. Origines : 4 par jour sur val-B et test (P7), sous-ensemble B défini.
+    - Métriques et agrégation : définitions exactes du §4 (WQL relatif à J-7, MASE m = 336, NRMSE, moyennes géométriques,
+      cohérence).
+    - Inférence et décision : bootstrap hiérarchique seeds × blocs de 7 jours (§4) ; fonction de décision qui renvoie
+      retenu / rejeté / non concluant selon le critère du §4, avec contrôle à FLOPs égaux signalé ; fonction d'effet
+      minimal détectable (à partir de la dispersion des seeds de la référence et du bootstrap).
+    - Réconciliation sur la médiane : BU et MinT (shrink), covariance estimée sur les résidus de **val-A** seulement.
+    - Baselines J-1 et J-7 étendues à toutes les séries, en sortie quantile dégénérée (documenté).
+    - Journal `experiments/runs.csv` (P9), écrit par le runner : colonnes du §3 M3+, hash de config, bras, axe, cycle,
+      split évalué (val-B ou test), tokens vus (définition : nombre de patchs d'entrée et de sortie traités pendant
+      l'entraînement), ratio tokens/paramètres. Format documenté pour l'étude de dimensionnement.
+    - Mise à jour de `.claude/rules/data.md` pour autoriser le générateur hiérarchique (avec l'accord de l'utilisateur, P9).
+    - Contraintes : numpy et pandas seulement ; smoke run < 30 s inchangé ; `tests/reference_scores.json` inchangé.
+- Critère de sortie : tests verts ; J-1 et J-7 scorés à tous les niveaux pour les deux options ; temps de génération et
+  d'évaluation mesurés ; option de hiérarchie choisie par l'utilisateur au vu de ces mesures.
 - Résultat :
 
-### C2 — Squelette de référence et benchmark de référence (B)
-- Décision attendue : configuration de référence du squelette figée (point de départ de toutes les ablations), et
-  cibles B enregistrées.
+### C2 — Squelette de référence et puissance (bloquant) ; benchmark B (non bloquant)
+- Décision attendue : configuration de référence figée, effet minimal détectable connu ; cibles B enregistrées.
+  B ne conditionne aucune décision A : sa spec peut être exécutée après C3 ou C4, mais **avant la lecture du test en C5**.
 - Inputs pré-rédigés :
-  - `/spec` (squelette) :
-    - Extra `[tsfm]` (torch CPU) ; device paramétrable (`cpu` par défaut, aucun appel spécifique à un matériel).
-    - Architecture modulaire : tokeniseur (patchs, normalisation par instance sur le contexte seul, encodages
-      calendaires) → backbone interchangeable (interface documentée ; implémentation transformer) → tête quantile
-      (9) → loss pinball. Canal de covariables futures connues présent, désactivé, couvert par un test.
-    - Valeur de référence de l'axe (a) : celle décidée en C0. Attention temporelle seule (b = off), stratégie
-      hiérarchique de référence : multi-tâches **ou** par niveau, à fixer par la spec selon C0 (le C3 compare de
-      toute façon les deux).
-    - ≈ 2 M de paramètres ; budget de tokens d'entraînement fixé pour viser ≈ 5 min CPU par run ; LR sweep à 3 valeurs
-      (seed fixe, sélection sur la validation) puis 5 seeds.
-    - Tous les runs passent par le runner et écrivent dans le journal.
-    - Contrôle de fuite : un test qui vérifie qu'une perturbation après l'origine ne change pas la prévision.
+  - `/spec` (squelette de référence) :
+    - Extra `[tsfm]` (torch CPU) ; device paramétrable.
+    - Tokeniseur (patchs, normalisation par instance sur le contexte seul, encodages calendaires) → backbone
+      interchangeable (interface documentée ; implémentation transformer) → tête quantile (9) → loss pinball. Canal de
+      covariables futures connues présent, désactivé, couvert par un test.
+    - Axe (a) à sa valeur de référence (C0) ; attention temporelle seule ; stratégie multi-tâches (P4 : tokens par niveau
+      égaux, échantillonnage stratifié, loss moyennée par niveau) ; batchs par sous-arbre de poste.
+    - ≈ 2 M de paramètres ; budget de tokens fixé pour viser ≈ 5 min CPU par run ; sweep LR à 3 valeurs (val-A), puis
+      5 seeds ; courbe d'apprentissage (pertes sur val-A à 25, 50, 100 et 200 % du budget, 1 seed) pour situer le régime
+      d'entraînement (P8).
+    - Calcul de l'effet minimal détectable sur val-B (fonction C1) à partir des 5 seeds.
+    - Test de non-fuite : une perturbation des données postérieures à l'origine ne change pas la prévision.
   - `/spec` (benchmark B) :
-    - Zero-shot : liste confirmée en C0 ; Chronos-2, TimesFM-3 et Toto-2.0 en mode univarié et en mode groupé par
-      sous-arbre de poste (31 séries) ; Toto-2.0 en 4m, 22m et 313m ; TTM-r2 (sortie ponctuelle : MASE/NRMSE seulement,
-      le signaler).
-    - En domaine : squelette de référence (repris de la spec précédente) et LightGBM à lags (objectif quantile,
-      9 modèles ou équivalent, réglage au même budget : 3 configurations sur la validation).
-    - Mêmes origines, contexte 336, horizon 48 ; sous-ensemble 1 jour sur 4 si le coût CPU l'impose (estimation
-      préalable obligatoire) ; quantiles extraits de façon uniforme (interpolation documentée si la grille native diffère,
-      quantiles empiriques si la sortie est en échantillons).
-    - Seeds : les modèles zero-shot déterministes sont lancés une fois (le dire) ; ceux qui échantillonnent, sur 5 seeds.
-    - Licences signalées dans le rapport (TimesFM-3 non commercial). Contamination : nulle par construction, à dire.
-    - Environnement séparé documenté si un paquet l'exige.
-- Critère de sortie : la référence bat J-7 avec un IC qui exclut 0 à chaque niveau (sinon : retour en spec, pas
-  d'ablation sur une référence défaillante) ; un gain > 30 % sur LightGBM ou sur le meilleur zero-shot est traité comme
-  une fuite possible et investigué ; E2–E5 obtenus et rédigés comme comparaisons de systèmes.
+    - Zero-shot : liste confirmée en C0. Chronos-2, TimesFM-3 et Toto-2.0 en mode univarié et groupé (sous-arbre de
+      poste) ; Toto-2.0 en 4m, 22m et 313m ; TTM-r2 (sortie ponctuelle : MASE et NRMSE seulement, à signaler).
+    - En domaine : squelette de référence et LightGBM à lags (objectif quantile, 3 configurations réglées sur val-A).
+    - Mêmes origines pour tous ; quantiles extraits de façon uniforme (interpolation documentée si la grille native
+      diffère ; quantiles empiriques pour les échantillons) ; seeds selon le §4.
+    - Évalué sur **val-B uniquement** pendant C2. L'évaluation de B sur le test se fait en C5, en même temps que celle
+      des modèles A, pour que le test ne soit lu qu'une fois.
+    - Estimation de coût préalable ; ordre de coupe du §4 ; licences signalées ; environnement séparé si nécessaire.
+- Critère de sortie : la référence bat J-7 avec une borne basse d'IC > 0 à chaque niveau (sinon révision : on n'ablate pas
+  une référence défaillante) ; effet minimal détectable ≤ 2 % (sinon `/programme réviser` avant C3) ; courbe
+  d'apprentissage rapportée ; un gain > 30 % sur LightGBM ou sur le meilleur zero-shot est traité comme une fuite
+  possible ; E2 à E5 rédigés comme comparaisons de systèmes (sur val-B, puis confirmés sur le test en C5).
 - Résultat :
 
-### C3 — Axe (c) : par niveau / par niveau + réconciliation / multi-tâches
-- Décision attendue : stratégie hiérarchique retenue pour la suite.
+### C3 — Axe (c) : partage multi-niveaux et réconciliation
+- Décisions attendues : (i) architecture : multi-tâches ou par niveau ; (ii) post-traitement : aucun, BU ou MinT.
 - Inputs pré-rédigés :
   - `/spec` :
-    - Bras 1 « par niveau » : 3 modèles (poste, bâtiment, bas) ; **budget total égal** à celui du bras 3 (paramètres
-      totaux ±5 %, tokens totaux égaux, répartis entre niveaux — règle de répartition déclarée).
-    - Bras 2 « par niveau + réconciliation » : bras 1 + BU et MinT sur la médiane (aucun entraînement supplémentaire).
-    - Bras 3 « multi-tâches » : un modèle pour tous les niveaux (plongement de niveau), loss pondérée selon P4.
-    - Le reste est fixé à la référence C2 ((a) de référence, b = off).
-    - Décision selon P2 : MASE de la médiane à trois bras (+ cohérence) ; WQL entre bras 1 et 3 ; translation des
-      quantiles reconciliés seulement à titre exploratoire.
-    - Sweep LR à 3 valeurs par modèle, puis 5 seeds ; estimation ≈ 16 équivalents-runs × 5 min ≈ 1,5 h.
-    - Variante de sensibilité « 3 modèles de 2 M chacun » : **non incluse** (elle romprait l'égalité de budget) ;
-      à proposer en révision si le résultat est serré.
-- Critère de sortie : critère de §4 appliqué, verdict par paire de bras ; E6 rédigé avec ses conditions.
+    - Bras 1 « par niveau » : 3 modèles (poste, bâtiment, bas), paramètres **totaux** égaux au bras 3 (±5 %,
+      ≈ 0,67 M chacun), **même nombre de tokens par niveau** que le bras 3 (P4).
+    - Bras 3 « multi-tâches » : la référence C2 (cellule réutilisée, pas de nouvel entraînement si le protocole est
+      identique).
+    - Post-traitements (sans entraînement) : BU et MinT sur la médiane, appliqués **à la fois** au bras 1 et au bras 3
+      (soit 6 sorties). Décision (ii) prise sur l'architecture retenue en (i) ; les autres combinaisons sont rapportées
+      de façon descriptive.
+    - Décision (i) sur le WQL, bras non réconciliés (P2) ; décision (ii) sur le MASE de la médiane, cohérence rapportée.
+      Comparaisons prédéclarées du §4.
+    - Reste fixé à la référence C2 ; sweep LR (3) par modèle sur val-A, puis 5 seeds ; contrôle à ×2 tokens, 1 seed par
+      bras (P8).
+    - Condition à déclarer : déséquilibre du nombre de séries par niveau (12 ou 8 postes).
+- Critère de sortie : critère du §4 appliqué à (i) et (ii) sur val-B ; E6 et E6b statués (chiffres finaux en C5).
 - Résultat :
 
-### C4 — Axe (b) : attention temporelle seule vs temporelle + groupe, 2×2 conditionnel
+### C4 — Axe (b) : attention temporelle seule ou temporelle + groupe ; 2×2 conditionnel
 - Décision attendue : attention de groupe retenue ou non.
 - Inputs pré-rédigés :
   - `/spec` :
-    - Base : stratégie hiérarchique retenue en C3. Bras « groupe » : attention de groupe sur le sous-arbre (design de C0),
-      paramètres égaux ±5 % (profondeur ou largeur ajustée, règle déclarée), mêmes tokens ; FLOPs rapportés et contrôle
-      à FLOPs égaux si l'écart dépasse 20 %.
-    - Batchs construits par sous-arbre dans **les deux** bras (même échantillonnage des données), pour que seul le
-      mécanisme d'attention diffère.
-    - 2×2 : si E6 et E7 passent tous deux le seuil, ajouter les deux cellules manquantes (b sur la stratégie non retenue
-      en C3) ; estimation +1,5 h, soumise à l'accord de l'utilisateur.
-    - Mettre en regard E4 (mode groupé des TSFM) à titre d'indice, sans conclusion causale.
+    - Base : architecture retenue en C3 (cellule réutilisée). Bras « groupe » : attention de groupe (design C0). Définition
+      du groupe selon la stratégie : **multi-tâches** = sous-arbre de poste (tous niveaux) ; **par niveau** = frères de
+      même niveau dans le même poste (bâtiments d'un poste, nœuds bas d'un bâtiment ; au niveau poste, l'ensemble des
+      postes).
+    - Paramètres égaux (±5 %) par ajustement de d_ff (§4), mêmes tokens ; FLOPs rapportés ; contrôle à FLOPs égaux si
+      l'écart dépasse 20 %.
+    - Même échantillonnage (batchs par sous-arbre depuis C2) ; diffèrent seulement le mécanisme d'attention et
+      l'ajustement de taille qu'il impose (limite déclarée).
+    - 2×2 déclenché si (b) est retenu **ou** non concluant avec g ≥ 1 %, et si (c) a été tranché (retenu ou rejeté).
+      Une seule cellule à ajouter (b sur l'architecture non retenue en C3), ≈ 0,7 h, soumise à accord. Décision : la
+      meilleure des 4 cellules selon le critère du §4 contre la référence ; l'interaction est rapportée de façon
+      descriptive.
+    - Contrôle à ×2 tokens (P8). E4 mis en regard à titre d'indice seulement.
 - Critère de sortie : E7 statué ; E8 statué ou « non déclenché » avec la raison.
 - Résultat :
 
-### C5 — Axe (a), contrôle d'échelle et architecture figée
-- Décision attendue : configuration d'architecture figée pour l'étude de dimensionnement.
+### C5 — Axe (a), contrôle d'échelle, évaluation finale et architecture figée
+- Décision attendue : configuration figée pour l'étude de dimensionnement.
 - Inputs pré-rédigés :
   - `/spec` :
     - Axe (a) : facteur et alternative définis en C0, l'autre facteur fixé ; base = configuration retenue après C4 ;
-      budget égal (M3), 3 LR, 5 seeds.
-    - Contrôle d'échelle (M1/P1) : pour l'axe dont l'effet retenu est le plus grand, refaire la comparaison à ≈ 0,5 M,
-      même volume de données, même protocole.
-    - Synthèse : tableau E6–E10 avec IC ; configuration finale (E11) ; limites (échelle, synthétique, horizon 48 seulement,
-      pas de covariables, OFAT hors 2×2) ; format du journal confirmé pour l'étude de dimensionnement.
-- Critère de sortie : E9, E10 statués ; E11 validé par l'utilisateur ; CHANGELOG à jour.
+      budget égal (M3) ; 3 LR, 5 seeds ; contrôle à ×2 tokens ; décision sur val-B.
+    - Contrôle d'échelle à ≈ 1 M sur l'axe désigné au §4 (P1), même volume de données, même protocole ; conséquence
+      prévue au §3 P1.
+    - **Gel** : toutes les décisions sont consignées dans le plan et committées **avant** l'évaluation finale.
+    - **Évaluation finale unique sur le test** : toutes les cellules qui ont servi aux décisions (référence, bras C3,
+      C4 et C5, contrôle d'échelle), plus B (zero-shot, LightGBM), plus J-1 et J-7, sur les mêmes origines. Les chiffres
+      de E2 à E10 sont rapportés sur le test. Un écart de classement entre val-B et test est signalé, sans changer les
+      décisions.
+    - Synthèse : tableau E6 à E10 avec IC (val-B et test) ; configuration finale (E11) ; limites (échelle, synthétique,
+      horizon 48, pas de covariables, OFAT hors 2×2, ratio tokens/paramètres, ordre des axes) ; format du journal confirmé.
+- Critère de sortie : E9 et E10 statués ; test lu une seule fois (vérifiable dans `runs.csv`) ; E11 validé ; CHANGELOG
+  à jour.
 - Résultat :
 
 ## 7. Budget et risques
-- **Budget total estimé** : ≈ 8–9,5 h CPU (C1 < 0,1 h ; C2 ≈ 3 h ; C3 ≈ 1,5 h ; C4 ≈ 1,5 h, +1,5 h si 2×2 ; C5 ≈ 1,5 h),
-  sous le plafond de 10 h **seulement si** les runs d'ablation tiennent en ≈ 5 min. Chaque lot sera soumis avec une
-  estimation mesurée sur 1 run. Travail agents : 6 cycles, une session par cycle.
+- **Budget total estimé** : ≈ 8,6 h CPU (C1 < 0,2 h ; C2 ≈ 3,2 h ; C3 ≈ 1,7 h ; C4 ≈ 1,3 h, plus 0,7 h si 2×2 ; C5 ≈ 1,7 h
+  dont l'évaluation finale). Ce budget tient sous le plafond de 10 h **seulement si** les runs d'ablation durent ≈ 5 min.
+  Non budgété : contrôles à FLOPs égaux (≈ 0,7 h chacun) et relances. Marge d'environ 1,4 h. Ordre de coupe en cas de
+  dépassement : B selon le §4, puis le 2×2, puis le contrôle ×2 tokens limité à l'axe (c). Chaque lot est soumis avec une
+  estimation mesurée sur un run.
 - **Risques**
-  - R1 — Les runs dépassent 5 min (CPU plus lent que prévu) : réduire le budget de tokens **pour tous les bras** et le
-    déclarer, ou réduire la hiérarchie (minimum 8 postes), via `/programme réviser`.
-  - R2 — L'inférence zero-shot de TimesFM-3 ou Toto-313m est trop lente sur CPU : passer au sous-ensemble d'origines,
-    puis retirer le modèle (raison écrite) ; jamais d'origines différentes entre modèles.
-  - R3 — Conflits de paquets (Python ≥ 3.12, torch) : environnement séparé pour B, ce qui ne touche pas le squelette.
-  - R4 — La référence C2 ne bat pas J-7 : arrêt avant les ablations et révision (des ablations sur une référence
-    défaillante ne trancheraient rien).
-  - R5 — Effets < 2 % ou IC qui chevauchent 0 (probable à cette échelle) : « non concluant » est un résultat valide ;
-    l'axe garde alors la valeur la plus simple ou la moins coûteuse, et la décision est déclarée comme un choix par
-    défaut, non comme une preuve.
-  - R6 — Le corpus synthétique est trop simple et favorise un bras (ex. hiérarchie trop régulière, donc
-    réconciliation triviale) : limite déclarée ; à retester sur EXPESIGNO / BuildingElectricity dans le programme réel.
-  - R7 — Les résultats sont conditionnels à l'ordre des axes (P3) : déclaré ; le 2×2 couvre l'interaction b × c
-    seulement.
+  - R1 — Runs plus longs que 5 min : réduire le budget de tokens **pour tous les bras** et le déclarer (le ratio
+    tokens/paramètres baisse, P8), ou passer à la hiérarchie la moins coûteuse (en gardant au moins 8 postes), via
+    `/programme réviser`.
+  - R2 — Inférence zero-shot trop lente : appliquer l'ordre de coupe ; ne jamais évaluer les modèles sur des origines
+    différentes.
+  - R3 — Conflits de paquets : environnement séparé pour B, sans effet sur le squelette.
+  - R4 — La référence ne bat pas J-7 : arrêt avant les ablations, puis révision.
+  - R5 — Effet minimal détectable > 2 %, ou effets non concluants : révision avant C3 (P7). Un résultat « non concluant »
+    est valide : on retient alors la variante par défaut, en le déclarant.
+  - R6 — Corpus synthétique trop régulier (par exemple une réconciliation triviale) : limite déclarée ; à retester sur
+    EXPESIGNO et BuildingElectricity dans le programme réel.
+  - R7 — Classements instables entre ×1 et ×2 tokens (P8) : le choix est marqué « dépendant du budget
+    d'entraînement » et retesté dans l'étude de dimensionnement.
+  - R8 — Décisions conditionnelles à l'ordre des axes (P3) : déclaré. Le 2×2 couvre seulement l'interaction b × c.
 
 ## 8. Relecture du plan
-- reviewer-programme : (à remplir)
+- reviewer-programme, tour 1 : score 0/100 (1 bloquant, 8 majeurs, 11 mineurs), verdict À REVOIR. Traitement : bloquant →
+  P5 ; majeurs → P6, P4/C3 (bras réconciliés pour les deux architectures, tokens par niveau), P2 (deux décisions séparées),
+  C4 (groupe défini par stratégie, batchs par sous-arbre dès C2), §4 (critère, inférence), P7 (effet minimal détectable),
+  P8 (régime d'entraînement), M4 reformulé ; mineurs → stratégie de référence fixée, B non bloquant, ordre de coupe,
+  P à trancher en C0, P1 à 1 M, option de hiérarchie B, MASE défini, comparaisons prédéclarées, règle d_ff, P9, conditions
+  écrites dans E6 à E9.
+- reviewer-programme, tour 2 : (à remplir)
 
 ## 9. Révisions
 | Version | Date | Changement | Raison | Validé par l'utilisateur |
 |---|---|---|---|---|
 | v0 | 2026-12-14 | Brouillon initial | — | non |
+| v1 | 2026-12-14 | Corrections issues de la relecture tour 1 (voir §8) ; propositions P5 à P9 ajoutées | Relecture | non |
 
 ## Annexe A — Demande d'origine
 
@@ -290,11 +324,11 @@ Ces réponses et valeurs par défaut sont réutilisées par `/spec` : ne pas rep
 
 ## Annexe B — Corrections et réponses de l'utilisateur (2e message, résumé fidèle)
 
-Contenu intégré aux §1, §3 et §4. Points saillants recopiés :
-- §0 Contexte : TSFM « Tiny » (AI.Grids, Pipeline B), spécialiste de 1 à 10 M ; dimensionnement dans une étude séparée
-  ultérieure ; consommation au pas horaire ou 30 min, horizon de 12 h à 1 semaine ; trajectoire multi-échelle →
-  multi-tâches ENR → multimodal ; DR et météo plus tard sans refonte ; jumeau MLP-Mixer (TTM) avec le même tokeniseur,
-  la même tête et la même loss.
+Contenu intégré aux §1, §3 et §4. Points saillants :
+- §0 Contexte : TSFM « Tiny » (AI.Grids, Pipeline B), spécialiste de 1 à 10 M ; dimensionnement traité dans une étude
+  séparée ultérieure ; consommation au pas horaire ou de 30 min, horizon de 12 h à 1 semaine ; trajectoire multi-échelle →
+  multi-tâches ENR → multimodal ; DR et météo intégrés plus tard sans refonte ; jumeau MLP-Mixer (TTM) avec le même
+  tokeniseur, la même tête et la même loss.
 - Corrections : M1 à M10 acceptées ou complétées comme au §3 ; ajout du journal de runs.
-- Réponses 1 à 8 : comme au §4. Points que l'utilisateur relira en priorité : dimensionnement de la hiérarchie (Q2a),
-  définition de l'axe (a) après C0, traitement des quantiles dans la réconciliation (M6).
+- Réponses 1 à 8 : comme au §4. L'utilisateur relira en priorité : le dimensionnement de la hiérarchie (Q2a), la
+  définition de l'axe (a) après C0, et le traitement des quantiles dans la réconciliation (M6).
