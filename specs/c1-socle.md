@@ -1,6 +1,6 @@
 # Spec : C1 — Socle hiérarchique (générateur, protocole d'évaluation, inférence, réconciliation, journal de runs)
 
-- Statut : brouillon
+- Statut : validée (2026-12-15)
 - Notes utilisées : `notes/toyforecast-cartographie.md`, `notes/mint-shrink-estimateur.md`,
   `notes/tsfm-fiches-modeles-B.md`, `notes/tsfm-groupe-hierarchique.md`
 - Programme : `programmes/tsfm-tiny-archi/plan.md`, cycle C1
@@ -35,10 +35,11 @@ extrapolé qui dépasse le budget invalident l'hypothèse.
 | 5 | Coût de l'attention de groupe et de B | `kind: "cost_probe"` du runner : micro-benchmark d'une couche (d_model = 128, 4 têtes, provisoires) et inférence de B sans scoring |
 | 6 | Paramètres du générateur et de l'inférence | Hypothèses validées avec la spec, **avec des modifications** : sous-compteurs à usages distincts (chauffage, éclairage, prises/process) avec des formes propres, plus le résidu ; jours fériés français réels et événements rares ; bootstrap à deux niveaux, **postes (12 grappes) × blocs de 2 jours** (sensibilité : 7 jours), **≥ 5 000 réplications** ; MDE calculé avec l'**α ajusté de Holm le plus strict** de chaque cycle |
 
+| 7 | Validation de la spec (2026-12-15) | **Validée.** H14 : trois niveaux (seeds × postes × blocs). H15 : porte MDE de C2 sur le **WQL à α = 5 %** (décisions C3 (i), C4, C5 : tests uniques) ; MDE à **α/2 sur le MASE** calculé et rapporté pour C3 (ii), **sans être une porte** ; le plan n'est pas modifié sur ce point. H8 : liste à vérifier sur Légifrance pendant le pipeline, puis mention « à vérifier » retirée. H3, H5, H9, H10 : acceptées comme défauts, avec un **diagnostic du générateur** à la clôture (T11). T6 : `hts` est sous GPL-3, il sert seulement d'**oracle numérique** (valeurs de référence stockées), sans copie de son code ; ré-implémentation à partir des formules |
+
 **Conséquence pour le plan.** Les réponses 1 et 6 modifient la ligne « Inférence » du §4 du plan (seeds puis blocs de
 7 jours, 2 000 tirages) et la ligne « Effet minimal détectable » (α = 5 %). La mise à jour du plan (v3.7) est faite par
-`/programme` après la validation de cette spec, avec votre accord. Deux points de raccord sont signalés en **H14** et
-**H15**.
+`/programme` après la validation de cette spec, avec votre accord. Les points de raccord H14 et H15 sont tranchés (ligne 7).
 
 ## 3. Hypothèses non confirmées (à valider explicitement)
 Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent directement d'une réponse le disent.
@@ -84,8 +85,10 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - 2027 : 01/01, 29/03.
 
   Un jour férié est traité comme un dimanche : profil de week-end pour le résidentiel, inoccupé pour le tertiaire.
-  Le régime d'Alsace-Moselle n'est pas modélisé. **À vérifier** : la liste légale contre Légifrance (non relue dans
-  cette session) ; les dates de Pâques 2025-2027 (20/04, 05/04, 28/03) seront vérifiées par un test de l'algorithme.
+  Le régime d'Alsace-Moselle n'est pas modélisé. Le total de 22 a été recompté par l'utilisateur. **À vérifier pendant
+  le pipeline** : la liste est relue sur Légifrance (art. L3133-1, URL et date de consultation consignées dans le
+  compte rendu de T1), puis la mention est retirée de cette spec. Les dates de Pâques 2025-2027 (20/04, 05/04, 28/03)
+  sont vérifiées par un test de l'algorithme.
 - **H9 — Événements rares** (modification de l'utilisateur). Deux processus de Poisson indépendants par bâtiment :
   - **absences** (bâtiment fermé ou logement vide) : taux de 2 par an, durée U{1..5} jours ; l'occupation tombe à 0
     (prises/process ramenées à leur base, éclairage nul, chauffage en mode inoccupé) ;
@@ -124,20 +127,14 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   **commune à tous les bras comparés** : mêmes postes, mêmes blocs et mêmes indices de seeds. Les postes sont
   rééchantillonnés avec remise (12 grappes) ; un poste tiré emporte son sous-arbre (1 poste, 6 bâtiments, 24 séries du
   bas). IC percentile. p-valeur bilatérale p = min(1, 2 · min(P*(g ≤ 0), P*(g ≥ 0))).
-- **H14 — Niveau seeds** (**point de raccord, à trancher**). Votre réponse 6 décrit un bootstrap « à deux niveaux,
-  postes × blocs ». Le §4 du plan rééchantillonnait aussi les **seeds** (5, avec remise). Défaut proposé : **trois
-  niveaux, seeds × postes × blocs**. Les bras entraînés ont 5 seeds, et ignorer la variance entre seeds sous-estimerait
-  l'IC. Pour un modèle déterministe (J-1, J-7, zero-shot déterministe), le niveau seeds est sans effet. Option : deux
-  niveaux, scores moyennés sur les seeds avant le bootstrap.
-- **H15 — α de Holm pour le MDE** (**point de raccord, à trancher**). Votre exemple cite « α/3 pour 3 comparaisons en
-  C3 ». Or le plan (§4, comparaisons prédéclarées) ne soumet à Holm que **2** tests en C3 (ii) : BU vs aucun, MinT vs
-  aucun. C3 (i), C4 et C5 ont une seule comparaison décisionnelle chacun. Défaut proposé :
-  - la fonction MDE prend α en argument : MDE(α) = (z_{1−α/2} + z_{0,80}) · σ̂_g, où σ̂_g est l'écart-type bootstrap
-    du g de l'A/A ;
-  - la porte de C2 est évaluée avec l'α le plus strict des cycles suivants, **α/2 = 2,5 %**, venu de C3 (ii) ;
-  - le MDE à α = 5 % est aussi rapporté.
-
-  Si vous comptez 3 comparaisons en C3, il faut ajouter C3 (i) à la famille de Holm, ce qui modifie le plan.
+- **H14 — Niveau seeds** (tranché). Bootstrap à **trois niveaux : seeds × postes × blocs**. Pour un modèle
+  déterministe (J-1, J-7, zero-shot déterministe), le niveau seeds est sans effet.
+- **H15 — α du MDE** (tranché). MDE(α) = (z_{1−α/2} + z_{0,80}) · σ̂_g, où σ̂_g est l'écart-type bootstrap du g de
+  l'A/A, avec α et la métrique en arguments.
+  - **Porte de C2** : MDE sur le **WQL à α = 5 %**. Elle sert aux décisions d'architecture C3 (i), C4 et C5, qui sont
+    des tests uniques.
+  - **C3 (ii)** : MDE sur le **MASE à α/2 = 2,5 %** (2 tests sous Holm). Il est calculé et rapporté, **sans être une
+    porte**.
 - **H16 — Décision avec Holm.** Pour les comparaisons soumises à Holm, la condition « borne basse de l'IC > 0 » du
   critère §4 devient « hypothèse nulle rejetée par la procédure de Holm (step-down) à α = 5 % **et** g > 0 ».
   L'IC à 95 % non ajusté est rapporté, ainsi que l'IC au niveau ajusté.
@@ -228,7 +225,7 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - un coût de TimesFM-3 qui ferait dépasser 10 h au programme, ce qui déclenche l'ordre de coupe de B **avant** C2.
 
 ## 5. Périmètre
-- **Inclus** : T1 à T10 ci-dessous.
+- **Inclus** : T1 à T11 ci-dessous.
 - **Hors périmètre** :
   - squelette transformer, entraînement, sweep de LR, LightGBM (C2) ;
   - TiRex (C2) ; Toto-2.0 n'est utilisé que pour le test de padding ;
@@ -331,7 +328,8 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     seeds (`-k paired`) ; même seed → même résultat (`-k reproducible`)
   - [ ] T5-CA5 : calibration A/A sur données simulées sans effet (200 répétitions, petite hiérarchie, n_boot = 500 en
     test) : taux de rejet de l'IC à 95 % ∈ [0,02 ; 0,10] (`-k calibration`, < 30 s)
-  - [ ] T5-CA6 : MDE(α) décroissant en α ; MDE(0,025) > MDE(0,05) ; formule de H15 vérifiée (`-k mde`)
+  - [ ] T5-CA6 : MDE(α) décroissant en α ; MDE(0,025) > MDE(0,05) ; formule de H15 vérifiée ; la métrique (WQL ou
+    MASE) se passe en argument (`-k mde`)
   - [ ] T5-CA7 : la sensibilité aux blocs de 7 jours se paramètre et se rapporte (`-k block7`)
 
 ### T6 — Réconciliation sur la médiane : BU, MinT-shrink, sensibilités
@@ -347,8 +345,14 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - [ ] T6-CA1 : BU donne une prévision cohérente, avec un bas inchangé (`-k bu`)
   - [ ] T6-CA2 : MinT donne une prévision cohérente à 1e-9 près (`-k coherent`) ; avec W = I, on retrouve OLS
     S(SᵀS)⁻¹Sᵀ (`-k ols`) ; G est invariante à W → cW (`-k invariance`)
-  - [ ] T6-CA3 : estimateur shrink égal, à 1e-10 près, à une transcription indépendante du code `hts`
-    `shrink.estim` (cité dans `notes/mint-shrink-estimateur.md`) écrite dans le test (`-k hts`). λ ∈ [0, 1]. Des
+  - [ ] T6-CA3 : **oracle `hts`** (GPL-3 : aucun code de `hts` n'est copié dans le dépôt). Sur un cas fixé (résidus
+    générés avec une seed, stockés dans `tests/data/mint_oracle_inputs.csv`), `hts` (R) calcule λ, la covariance
+    shrink et la matrice G. Le script R d'appel et la version de `hts` sont consignés dans le compte rendu, et les
+    sorties sont stockées dans `tests/data/mint_oracle_hts.json`. L'implémentation numpy, écrite à partir des formules
+    de `notes/mint-shrink-estimateur.md`, doit les retrouver à 1e-10 près (`-k hts`). R et `hts` ne servent qu'à
+    produire l'oracle, une fois : ils ne sont pas des dépendances du dépôt. **R n'est pas installé dans ce conteneur**
+    (pas de paquet apt disponible au 2026-12-15) : si l'installation de R et de `hts` échoue au moment de T6, le
+    pipeline s'arrête et propose un repli à l'utilisateur, sans en choisir un seul. λ ∈ [0, 1]. Des
     résidus iid à covariance diagonale donnent λ proche de 1 ; une structure à facteur fort donne λ < 0,5 (`-k lambda`)
   - [ ] T6-CA4 : multiplier les résidus du pas h par c_h ne change ni Ŵ ni λ après normalisation par pas
     (`-k step_norm`)
@@ -439,6 +443,25 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - `CLAUDE.md` : commandes `pytest -m tsfm` et smoke hiérarchique.
 - Critères d'acceptation :
   - [ ] T10-CA1 : diff relu par l'utilisateur avant le commit (accord explicite au moment de `/pipeline`)
+
+### T11 — Diagnostic du générateur (demandé à la validation)
+- Fichiers : `src/toyforecast/hier_diagnostics.py` (appelé par le runner pour `kind: "hier"`),
+  `tests/test_hier_diagnostics.py`
+- Contenu, écrit dans `results/<exp_id>/diagnostics/` :
+  - (a) un bâtiment tiré au hasard avec une seed déclarée, sur une semaine d'hiver (du lundi 2026-01-12 au dimanche
+    2026-01-18, dans le train) et une semaine d'été (du lundi 2025-07-07 au dimanche 2025-07-13). Pour chaque usage,
+    plus le résidu et le parent : séries en CSV, plus une figure SVG construite sans dépendance (polylignes écrites en
+    numpy et en texte, aucun ajout de matplotlib) ;
+  - (b) le tableau des corrélations de Pearson entre usages et avec le parent, sur les séries normalisées (chaque
+    série divisée par sa moyenne du train), calculées sur le train par bâtiment puis moyennées sur les 72 bâtiments
+    (moyenne et écart-type) ;
+  - (c) les valeurs mesurées des deux critères H10, face à leur seuil.
+- Critères d'acceptation :
+  - [ ] T11-CA1 : les fichiers (a), (b) et (c) sont produits par `configs/c1-socle.json` ; le SVG est un XML valide
+    (`-k diagnostics`)
+  - [ ] T11-CA2 : le diagnostic ne lit que le train (`-k train_only`)
+  - [ ] T11-CA3 : (a), (b) et (c) sont présentés à l'utilisateur à la clôture de C1 (`/analyse`), qui juge du
+    réalisme de la hiérarchie
 
 ## 7. Critères globaux
 - [ ] `ruff check src tests` ne signale rien
