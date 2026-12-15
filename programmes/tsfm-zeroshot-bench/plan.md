@@ -1,6 +1,6 @@
 # Programme : Benchmark zero-shot des modèles de fondation (TSFM) pour la prévision énergétique locale
 
-- Slug : `tsfm-zeroshot-bench` · Statut : brouillon (v0)
+- Slug : `tsfm-zeroshot-bench` · Statut : brouillon (v1, après relecture tour 1)
 - Créé le : 2026-12-15 · Dernière mise à jour : 2026-12-15
 - Demande d'origine : annexe A (mission, recopiée telle quelle) ; annexe B (corrections et réponses de l'utilisateur,
   2e message) ; annexe C (proposition de configuration `.claude/` du nouveau dépôt, à valider)
@@ -9,8 +9,9 @@
 
 **Objectif.** Construire un benchmark zero-shot reproductible, extensible et statistiquement rigoureux des TSFM sur des
 données électriques locales (foyer, bâtiment, départ BT/HTA, poste, petit agrégat), consommation surtout, production en
-second. Il sert un papier de journal (benchmark multi-architectures, puis volet PEFT), le dimensionnement du modèle
-léger AI.Grids et l'audit de contamination TSFMAudit.
+second. Il sert un papier de journal (benchmark multi-architectures, puis volet PEFT), l'audit de contamination
+TSFMAudit, et fournit des courbes descriptives erreur–taille et erreur–coût par famille, une des entrées du
+dimensionnement AI.Grids (pas une loi d'échelle causale, cf. E6).
 
 **Ce que le programme ne produit pas.** Aucune affirmation causale sur un élément d'architecture : la question causale
 « quel élément d'architecture aide » appartient au programme `tsfm-tiny-archi` (niveau A, ablations contrôlées). Aucun
@@ -38,7 +39,8 @@ nouveau dépôt est reprise de `toyforecast` et adaptée selon l'annexe C, à va
   le coût d'inférence évoluent-ils avec le nombre de paramètres ?
 - **Q2b** (covariables et multivarié, à poids fixés) : pour un modèle donné qui les supporte nativement, que change le
   fait de lui fournir des covariables (calendaires, météo observée, NWP si disponible, alertes DR) ou un contexte
-  multivarié, toutes choses égales par ailleurs (mêmes poids, mêmes origines, même contexte cible) ?
+  multivarié, toutes choses égales par ailleurs (mêmes poids, mêmes origines, même contexte cible, mêmes réglages
+  d'inférence et même composition des groupes) ?
 - **Q2c** (familles d'architecture, descriptif) : comment les systèmes se classent-ils une fois regroupés par famille
   d'architecture ? Réponse descriptive, sans attribution causale (M1).
 - **Q3** : le classement en qualité probabiliste (CRPS/WQL, couverture et largeur des intervalles 80 % et 90 %)
@@ -74,13 +76,15 @@ Réutilisés par `/spec` : ne pas reposer ces questions.
 | Échelle | Locale : foyer, bâtiment, départ BT/HTA, poste, petit agrégat. Pas la charge nationale. | utilisateur (mission §1) |
 | Pas de temps | 15 min, 30 min ou 1 h selon le dataset | utilisateur (§1) |
 | Horizons | 24 h (référence) ; court (4–6 h) et long (168 h) quand la résolution et la longueur le permettent (niveau 2) | utilisateur (§5), M6 |
-| Contexte | 168 h par défaut ; balayage 24 / 48 / 168 / 336 / 672 h sur un sous-ensemble (niveau 2) ; modèle à contexte maximal inférieur tronqué et signalé | utilisateur (§5) |
+| Contexte | 168 h par défaut ; balayage 24 / 48 / 168 / 336 / 672 h sur un sous-ensemble (niveau 2) ; modèle à contexte maximal inférieur tronqué et signalé ; modèle à branches de contexte fixes (TTM) : branche inférieure la plus proche, écart d'information déclaré, pas de padding par zéros ; TTM restreint aux métriques ponctuelles | utilisateur (§5) ; relecture |
 | Origines | Rolling origin, stride 24 h, sur une période de test fixée par dataset ; holdout saisonnier (au moins hiver / été / mi-saison) en plus du split temporel simple ; aucune donnée de la période de test dans un contexte avant son origine | utilisateur (§5) |
 | Splits des baselines entraînées | Train puis val strictement avant tous les blocs de test ; holdout saisonnier dans la période de test | M4 |
 | Agrégation spatiale | Série individuelle et agrégats (somme de N séries, plusieurs N) quand le dataset s'y prête | utilisateur (§5) |
-| Régimes de covariables | 0 univarié (tous) ; 1 calendaires ; 2 météo observée (borne supérieure) et NWP réellement émise avant l'origine si disponible ; 3 DR (EXPESIGNO), covariable future connue. Régimes 1–3 seulement pour les modèles qui les supportent nativement ; encodage commun autant que l'API le permet, écarts documentés | utilisateur (§5) |
+| Régimes de covariables | 0 univarié (tous) ; 1 calendaires ; 2 météo observée sur l'horizon = **oracle déclaré** (dérogation explicite à la règle « aucune fuite », borne supérieure ; exclu des affirmations « domine » et Pareto, proposé Q-G0-3) et NWP réellement émise avant l'origine si disponible ; 3 DR (EXPESIGNO), covariable future connue **seulement si l'alerte a été émise avant l'origine**, sinon oracle déclaré (H2). Régimes 1–3 seulement pour les modèles qui les supportent nativement ; encodage commun autant que l'API le permet, écarts documentés | utilisateur (§5) |
 | Prévision ponctuelle | Quantile 0,5 pour tous ; moyenne des échantillons en sensibilité | M10 |
 | Quantiles communs | 0,1 … 0,9 | utilisateur (§5) |
+| Réglages d'inférence | Tableau par modèle, figé au Gate 0 (C2 pour Chronos-2), déclaré et écrit dans les métadonnées Parquet. Points déjà connus (`notes/tsfm-fiches-modeles-B.md`) : Chronos-2/3 **`cross_learning=False`** en régime univarié (Chronos-3 l'active par défaut ; Chronos-2 fusionne tout le batch sinon) ; TimesFM-3 `use_symmetric_averaging`, `make_positive` ; padding Toto au multiple de 32 (test) ; rollout TiRex ; nombre d'échantillons des modèles génératifs (Chronos-1, Sundial, Lag-Llama, Moirai 1.1) | relecture, dépôt |
+| Graines | 3 au minimum pour les modèles à échantillonnage et pour les baselines entraînées (LightGBM, PatchTST) ; une exécution pour un modèle déterministe, justifiée par écrit | methodo.md, relecture |
 | Métriques ponctuelles | MAE, RMSE, NRMSE (défaut : RMSE / moyenne de la cible sur la fenêtre de test ; plus NRMSE / étendue), MASE, toutes en espace original | utilisateur (§5) ; **définition du NRMSE à valider au Gate 0** (H5) |
 | Métriques probabilistes | CRPS ou WQL sur quantiles communs, pinball par quantile, couverture et largeur des intervalles 80 % et 90 % | utilisateur (§5) |
 | Métriques énergie locale | Erreur d'amplitude et d'horaire du pic journalier ; EXPESIGNO : métriques restreintes aux fenêtres DR | utilisateur (§5) |
@@ -88,9 +92,10 @@ Réutilisés par `/spec` : ne pas reposer ces questions.
 | Cible PV | Consommation quand elle est séparée de l'injection ; charge nette = tâche distincte | utilisateur (réponse 5) |
 | Agrégation entre séries | Distribution complète (médiane, IQR) | utilisateur (§5) |
 | Agrégation entre tâches | Moyenne géométrique des erreurs relatives au seasonal naive journalier ; rangs moyens | utilisateur (§5) |
-| Statistiques | IC bootstrap hiérarchique (séries dans dataset ; origines en sensibilité) ; DM-HLN par paires sur les tâches clés, correction de Holm ; Friedman + Nemenyi, blocs = datasets (ou dataset × horizon), N et faible puissance déclarés ; résultats par dataset toujours rapportés ; plusieurs graines pour les modèles à échantillonnage | M5, utilisateur |
+| Statistiques | IC bootstrap hiérarchique (séries dans dataset ; origines en sensibilité) ; tâches à une ou quelques séries (agrégats) : bootstrap par blocs d'origines ; DM-HLN par paires sur les tâches clés, appliqué à la perte moyenne entre séries par origine, correction de Holm (tâches clés et famille de Holm : **proposition à valider, Q-G0-2**) ; Friedman + Nemenyi, blocs = datasets (ou dataset × horizon), N et faible puissance déclarés ; résultats par dataset toujours rapportés ; plusieurs graines pour les modèles à échantillonnage | M5, utilisateur |
 | **Critère « domine »** | M domine M' sur une tâche si : IC 95 % bootstrap de la différence de skill exclut 0 **et** DM-HLN corrigé Holm p < 0,05 **et** écart ≥ 2 points de skill | utilisateur (réponse 4) |
 | Coût | Paramètres, mémoire maximale, latence par prévision (CPU et GPU), heures GPU | utilisateur (§5) |
+| Équité des instants | Jamais de mélange d'ensembles d'instants dans E4 ou E5. Datasets d'un an : **proposition à valider (Q-G0-4)** : baselines entraînées absentes des cellules holdout saisonnier, documentées comme cellules absentes | relecture, M4 |
 | Baselines | Seasonal naive jour et semaine, climatologie / profil moyen, ETS et AutoARIMA (statsforecast), LightGBM (calendaire + lags), un modèle profond from scratch (PatchTST ou équivalent) | utilisateur (§3) |
 | Roster | Noyau : Chronos-1, Chronos-Bolt, Chronos-2, Chronos-3 (5 tailles) ; TimesFM-2.0, 2.5, 3 (1.0 si coût faible) ; Toto 1.0, Toto 2.0 (toutes tailles). Diversité à confirmer en C0 : Moirai 1.1 / 2.0, TiRex, Sundial, TabPFN-TS, Kairos, TTM. Optionnels : MOMENT, Lag-Llama, FlowState, TS-ICL (EDF), Timestral (Mistral) **seulement si les poids sont accessibles**, sans contournement | utilisateur (§3) |
 | Axe taille | Toutes les tailles de Chronos-3 et Toto 2.0 au minimum | utilisateur (§3) |
@@ -119,6 +124,8 @@ Réutilisés par `/spec` : ne pas reposer ces questions.
 | H3 | Budget GPU alloué à la mission | 1 500 h H100 | L'estimation du Gate 1 est comparée à ce plafond |
 | H4 | Échéance | Pas d'échéance dure | Aucun ordre de coupe déclenché par le calendrier |
 | H5 | Définition du NRMSE (moyenne de la cible sur la fenêtre de test ; version étendue) | Défaut du §5 de la mission | À valider au Gate 0 (fiche « métriques » de C0) |
+| H6 | Stockage des prévisions brutes Parquet (hors dépôt ; emplacement local et Jean Zay) | Hors dépôt, emplacement à fixer | Le livrable 4 et la définition du « terminé » en dépendent ; à trancher avant C1 (Q-G0-7) |
+| H7 | Horodatage d'émission des alertes DR EXPESIGNO et délai alerte → événement | Inconnu | Sans lui, le régime DR est un oracle déclaré (E7-DR) |
 
 ## 5. Matrice de preuves
 
@@ -134,12 +141,14 @@ mécanisme interne ni sur d'autres modèles.
 | E4 | « Le modèle M obtient un skill de X [IC 95 %] relatif au seasonal naive journalier sur la tâche T. » | B | C4, C5 | à faire | — |
 | E5 | « Sur la tâche T (ou le dataset D), M domine M' » au sens du critère du §4. Classement global : Friedman + Nemenyi sur datasets, puissance déclarée. | B | C5 | à faire | — |
 | E6 | « Dans la famille F (Chronos-3, Toto 2.0), l'erreur passe de X à Y entre les tailles a et b, pour un coût d'inférence de … » (pas d'effet causal de la taille seule : tokens et calcul d'entraînement varient). | B (intra-famille) | C4, C5 | à faire | — |
-| E7 | « Fournir au modèle M les covariables calendaires / météo / DR change son erreur de X % [IC] sur la tâche T (EXPESIGNO pour DR). » | B-intra | C4, C5 | à faire | — |
+| E7a | « Fournir à M les covariables calendaires change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
+| E7b | « Fournir à M la météo observée sur l'horizon (oracle, non disponible en opération) change son erreur de X % [IC] sur T ; fournir la NWP émise avant l'origine la change de Y % [IC]. » | B-intra | C4, C5 | à faire | — |
+| E7c | « Fournir à M les alertes DR émises avant l'origine change son erreur, sur les fenêtres DR de T, de X % [IC] (n événements). » Exploratoire si n est trop faible (compté en C0). Oracle déclaré si H7 n'est pas levé. | B-intra | C4, C5 | à faire | — |
 | E8 | « Fournir à M un contexte multivarié (groupe de séries) change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
-| E9 | « Regroupés par famille d'architecture, les systèmes se classent ainsi … » (descriptif ; aucune attribution à l'architecture). | B | C5 | à faire | — |
-| E10 | « Le classement probabiliste (CRPS/WQL) concorde / diverge du classement ponctuel (corrélation de rangs [IC]). » ; calibration (couverture 80 % et 90 %). | B | C5 | à faire | — |
+| E9 | « Regroupés par famille d'architecture, les systèmes se classent ainsi … » (descriptif ; nombre de systèmes par famille donné ; aucun test entre familles ; aucune conclusion au niveau « famille »). | B | C5 | à faire | — |
+| E10 | « Le classement probabiliste (CRPS/WQL) concorde / diverge du classement ponctuel » : tau de Kendall [IC bootstrap], critère fixé au Gate 0 ; calibration (couverture 80 % et 90 %). | B | C5 | à faire | — |
 | E11 | « M est sur le front de Pareto erreur / coût pour … » | B | C5 | à faire | — |
-| E12 | « Pour M, l'écart entre origines antérieures et postérieures à la date de coupure de son corpus est compatible / incompatible avec un effet de contamination. » (risque, pas preuve) | B | C4, C5 | à faire | — |
+| E12 | « Pour M sur D (public avant la date de coupure de M), la différence de skill (après − avant la coupure), nette de la même différence pour les baselines et les modèles “non vu” sur les mêmes origines (différence de différences), vaut X [IC 95 %]. Une valeur positive est compatible avec un risque de contamination ; une valeur nulle ne l'exclut pas. » Critère fixé à l'avance : IC qui exclut 0. Datasets publiés après la sortie de M exclus (ne peuvent pas avoir été vus). | B | C4, C5 | à faire | — |
 
 ## 6. Cycles
 
@@ -161,7 +170,12 @@ mécanisme interne ni sur d'autres modèles.
   4. définition du NRMSE (H5) et des métriques probabilistes (CRPS par échantillons ou WQL sur quantiles communs) ;
   5. modèle decoder-only du tracer bullet (C2) ;
   6. date de coupure à retenir par modèle pour le contrôle temporel (M2) et datasets qui le permettent ;
-  7. levée de H1 à H4 si possible.
+  7. levée de H1 à H7 si possible ;
+  8. métriques de base du skill pivot (ponctuel et probabiliste) et naïf probabiliste de référence (Q-G0-1) ;
+  9. tâches clés du DM-HLN et famille de Holm (Q-G0-2) ; critère de concordance de E10 ;
+  10. période de test et blocs saisonniers de chaque dataset ; N de l'agrégat du niveau 1 ; nombre d'événements DR dans la période de test ;
+  11. nombre d'échantillons par modèle génératif ;
+  12. validation de l'annexe C et stockage des prévisions (H6), prérequis de C1.
 - Inputs pré-rédigés (la note `notes/tsfm-fiches-modeles-B.md` du 2026-12-15 est réutilisée et mise à jour, pas refaite) :
   - `/research Fiches des TSFM candidats au benchmark zero-shot énergie locale, à partir des sources primaires (dépôt GitHub, model card et API Hugging Face, PyPI, papier) : Chronos-1 (T5, toutes tailles), Chronos-Bolt, Chronos-2, Chronos-3 (5 tailles) ; TimesFM 1.0, 2.0, 2.5, 3 ; Toto 1.0, Toto 2.0 (4m, 22m, 313m, 1B, 2.5B) ; Moirai 1.1 et 2.0 ; TiRex et TiRex-2 ; Sundial ; TabPFN-TS ; Kairos ; TinyTimeMixer (r2, r2.1, r3) ; optionnels MOMENT, Lag-Llama, FlowState, TS-ICL (EDF R&D), Timestral (Mistral) — pour ces deux derniers, dire seulement si des poids sont publiquement accessibles, sans chercher de contournement. Pour chacun : architecture (encoder-only, decoder-only, enc-dec, xLSTM, MLP-Mixer, SSM, génératif…), tailles et paramètres, contexte maximal, horizon en une passe, covariables passées / futures connues, multivarié ou mode groupé et manière de l'appeler, sortie (quantiles : lesquels ; échantillons), licence des poids et du code, version exacte et révision HF, paquet, versions Python et PyTorch requises, conflits de dépendances prévisibles (environnement isolé nécessaire ?), date de publication des poids, corpus de pré-entraînement documenté et date de coupure des données. Réutiliser et mettre à jour notes/tsfm-fiches-modeles-B.md. Marquer « à vérifier » tout ce qui n'est pas confirmé par une source primaire.`
   - `/research Fiches des datasets candidats de consommation et de production électrique à l'échelle locale : OPSD Household data (Konstanz : foyers, colonnes, résolutions, compteurs cumulatifs, PV), Liander 2024 (recenser TOUS les jeux Liander/Alliander candidats, dont le jeu benchmark sur Hugging Face utilisé par OpenSTEF avec charges de départs, météo et prix, et Liander STORM ; ne pas en choisir un), FeederBW (Netze BW), Fluvius, GoiEner, Low Carbon London, SGSC, jeux réels de BuildingsBench (BDG-2…), Ausgrid Solar Home, et d'autres jeux ouverts pertinents à identifier. Pour chacun : source et URL, licence, éditeur et date de publication, échelle (foyer, bâtiment, départ, poste), résolution, période, nombre de séries, couverture et taux de manquants connu, présence PV / VE / PAC, covariables (météo observée, NWP, prix, calendrier), métadonnées, possibilité d'agrégats, longueur suffisante pour train + val + holdout saisonnier (≈ 2 ans), effort de préparation estimé (≤ ou > 1 jour), présence connue dans des corpus de pré-entraînement. EXPESIGNO et ELECTER : fiche à partir des seules informations données par l'utilisateur, sans accès aux données.`
@@ -169,8 +183,8 @@ mécanisme interne ni sur d'autres modèles.
   - `/research Socle d'évaluation : fev (AutoGluon), code de GIFT-Eval, wrappers officiels de chaque modèle, utilsforecast / statsforecast pour les métriques et les baselines. Pour chacun : ce qu'il couvre (définition des tâches, rolling origin, covariables passées / futures, multivarié, métriques ponctuelles et probabilistes, agrégation par moyenne géométrique des erreurs relatives, stockage des prévisions brutes), licence, maintenance, dépendances, compatibilité avec des environnements isolés par famille et avec SLURM, possibilité de recalculer les métriques sans relancer les modèles, de brancher plus tard un bras adapté (PEFT). Compromis fev / GIFT-Eval / maison. Implémentations disponibles et vérifiées pour : CRPS par quantiles ou échantillons, DM avec correction HLN, Holm, Friedman + Nemenyi et diagrammes de différence critique, bootstrap hiérarchique.`
   - `/research Littérature : benchmarks publiés de TSFM zero-shot sur la consommation électrique locale (foyer, bâtiment, départ, poste) — protocoles (contexte, horizon, origines, holdout saisonnier), métriques et normalisations (NRMSE par moyenne ou étendue, MASE, skill relatif au seasonal naive), résultats chiffrés, traitement de la contamination, effets des covariables et du mode multivarié mesurés à poids fixés. Objectif : positionner le papier, éviter de refaire un résultat publié, et fixer une définition de NRMSE comparable à la littérature.`
 - Critère de sortie : `docs/phase0_inventory.md` contient les fiches modèles et datasets, le tableau de contamination,
-  la recommandation de socle, la liste numérotée des questions (dont la source Liander avec tous les candidats) et des
-  hypothèses H1 à H5 ; chaque fait est sourcé ou marqué « à vérifier » ; l'utilisateur valide au Gate 0.
+  la recommandation de socle, le tableau des réglages d'inférence par modèle, la liste numérotée des questions (dont la
+  source Liander avec tous les candidats) et des hypothèses H1 à H7 ; chaque fait est sourcé ou marqué « à vérifier » ; l'utilisateur valide au Gate 0.
 - Résultat :
 
 ### C1 — Création du dépôt `tsfm-energy-bench`
@@ -198,8 +212,11 @@ mécanisme interne ni sur d'autres modèles.
     - stockage Parquet une ligne par (modèle, tâche, série, origine) avec versions ; recalcul des métriques sans relancer les modèles ;
     - reproduction du protocole OPSD d'origine si H1 est levé ; sinon protocole du harness + présentation de l'écart ;
     - une figure ; test d'intégration sur une mini-tâche ;
-    - mesure de latence et mémoire par modèle, base de l'estimation GPU.
-  - `/analyse` : résultats, écart OPSD, estimation du budget GPU de C3–C4 (par modèle, taille, tâche, graine).
+    - réglages d'inférence de Chronos-2 et du decoder-only figés et écrits dans les métadonnées (dont `cross_learning=False`) ;
+    - mesure de latence et mémoire par modèle, et coût CPU des baselines entraînées, base des estimations.
+  - `/analyse` : résultats, écart OPSD, estimation du budget GPU de C3–C4 (par modèle, taille, tâche, graine) présentée
+    comme un **ordre de grandeur** (extrapolée de mesures CPU), révisée au Gate 2 sur un job GPU réel ; coût CPU des
+    baselines entraînées (AutoARIMA, PatchTST, LightGBM × 9 quantiles).
 - Critère de sortie : tests verts ; métriques et tests statistiques produits ; E3 rapporté (chiffré ou indicatif) ; budget
   GPU estimé et soumis. Si E3 est chiffré et hors ±1 point : arrêt et présentation de l'écart (mission §5).
 - Résultat :
@@ -207,17 +224,21 @@ mécanisme interne ni sur d'autres modèles.
 ### C3 — Phase 2a : tous les adaptateurs sur la mini-tâche
 - Décision attendue : liste définitive des modèles et datasets qui entrent dans la campagne → Gate 2.
 - Inputs pré-rédigés :
-  - `/spec` par lot de familles (un environnement isolé par famille si conflit) et par lot de datasets ;
+  - quatre lots, chacun avec un point d'étape présenté à l'utilisateur : (a) modèles du noyau ; (b) diversité et
+    optionnels ; (c) datasets ; (d) covariables, agrégats et SLURM ;
+  - `/spec` par lot (un environnement isolé par famille si conflit) ;
   - régimes de covariables, tailles, balayage de contexte, agrégations : implémentés et testés sur la mini-tâche ;
-  - test de cohérence par modèle : sortie de forme correcte, quantiles ordonnés, pas de fuite (test qui perturbe les données postérieures à l'origine et vérifie que la prévision ne change pas), skill fini et plausible ;
-  - génération des scripts SLURM à partir des configs, reprise sur interruption (cache des prévisions), test sur un job court.
-- Critère de sortie : chaque adaptateur passe ou a une raison d'absence écrite ; budget GPU révisé.
+  - test de cohérence par modèle : sortie de forme correcte, quantiles ordonnés, pas de fuite (test qui perturbe les données postérieures à l'origine et vérifie que la prévision ne change pas), **invariance de la prévision univariée à la composition du batch**, skill fini et plausible ; tableau des réglages d'inférence appliqué ;
+  - génération des scripts SLURM à partir des configs, reprise sur interruption (cache des prévisions) ; **job court
+    lancé par l'utilisateur sur Jean Zay** (le conteneur n'y a pas accès, `sbatch` est interdit à l'agent), logs rapportés.
+- Critère de sortie : chaque adaptateur passe ou a une raison d'absence écrite ; budget GPU révisé sur le job réel ;
+  **sous-ensemble du niveau 2 figé au Gate 2**, avant tout lancement de C4.
 - Résultat :
 
 ### C4 — Phase 2b : campagne Jean Zay
 - Décision attendue : jeu complet de prévisions brutes pour le niveau 1, puis le niveau 2 dans la limite du budget.
-- Inputs pré-rédigés : `/spec` de campagne (matrice de tâches niveau 1 et niveau 2, graines, ordre de lancement selon
-  l'ordre de coupe) ; `/pipeline` d'exécution ; contrôle du budget consommé à chaque lot.
+- Inputs pré-rédigés : `/spec` de campagne (matrice de tâches niveau 1 et niveau 2 telle que figée au Gate 2, graines,
+  ordre de lancement selon l'ordre de coupe) ; `/pipeline` d'exécution ; contrôle du budget consommé à chaque lot.
 - Critère de sortie : cellules du niveau 1 complètes ou documentées ; consommation GPU ≤ plafond ; aucune modification
   du protocole en cours de campagne sans révision du plan.
 - Résultat :
@@ -240,23 +261,50 @@ mécanisme interne ni sur d'autres modèles.
     est réduit par les tests à valeurs connues sur les métriques et les tests de fuite.
   - R3 — Conflits de dépendances (uni2ts, Toto 2.0 ≥ 3.12, granite-tsfm) : un environnement par famille ; un modèle non
     installable en moins d'une demi-journée est reporté et signalé.
-  - R4 — Les grandes tailles (Toto 2.0 1B et 2.5B, Chronos-3 le plus grand) dépassent le budget : ordre de coupe ; l'axe
-    taille garde au minimum 3 tailles par famille.
+  - R4 — Les grandes tailles (Toto 2.0 1B et 2.5B, Chronos-3 le plus grand) dépassent le budget : aucune coupe des
+    tailles n'est prévue dans l'ordre de coupe validé ; si le cas se présente, décision de l'utilisateur au Gate 1 ou 2
+    (Q-G0-6).
   - R5 — Faible puissance statistique du classement global (6 à 10 blocs) : déclarée ; les conclusions s'appuient sur les
     résultats par dataset (M5).
   - R6 — Contamination non documentée (cases « inconnu » nombreuses) : rapportée telle quelle ; E12 limité aux datasets
-    dont la période chevauche une date de coupure.
+    publics avant la date de coupure et dont la période la chevauche ; dérive temporelle (COVID 2020, parc PV) contrôlée
+    par la différence de différences.
+  - R9 — Puissance du volet DR (28 événements sur 2019–2021, une partie seulement en test) : compté en C0 ; E7c
+    exploratoire si trop faible.
   - R7 — Évolution des modèles pendant le programme (nouvelles versions) : versions figées au Gate 0 ; tout ajout passe
     par une révision du plan.
   - R8 — Licence TimesFM-3 : poids jamais versionnés ni redistribués, cache hors dépôt.
 
 ## 8. Relecture du plan
-- reviewer-programme : (à venir)
+- reviewer-programme, tour 1 : score 7/100 (0 bloquant, 6 majeurs, 11 mineurs), verdict À REVOIR. Traitement en v1 :
+  réglages d'inférence et test d'invariance (C2, C3, §4) ; oracle météo déclaré, DR conditionné à l'émission avant
+  l'origine (§4, E7a–c, H7) ; E12 en différence de différences avec critère préfixé ; équité des instants (§4) ;
+  bootstrap par blocs pour les agrégats ; graines ; budget GPU en ordre de grandeur et job court lancé par
+  l'utilisateur ; C3 en quatre lots ; règle TTM ; E9 et E10 ; puissance DR ; coût CPU des baselines ; niveau 2 figé au
+  Gate 2 ; R4 retiré du plan et soumis à l'utilisateur ; H6, H7 et décisions 8 à 12 du Gate 0 ajoutées. Points
+  restants : questions Q-G0-1 à Q-G0-8 (§8 bis). Pas de 2e tour lancé (aucun bloquant).
+
+## 8 bis. Questions ouvertes issues de la relecture (défauts proposés)
+- Q-G0-1 : skill pivot ponctuel sur la **MAE** ; skill probabiliste sur le **CRPS/WQL** relatif à un naïf probabiliste =
+  seasonal naive journalier + quantiles empiriques de ses résidus sur la période de val. Seuil « ≥ 2 points » appliqué
+  au skill MAE.
+- Q-G0-2 : tâches clés = 24 h, séries individuelles, univarié, une par dataset ; famille de Holm = toutes les paires
+  d'une tâche.
+- Q-G0-3 : météo observée conservée comme oracle déclaré, exclue des affirmations « domine » et Pareto.
+- Q-G0-4 : datasets d'un an : baselines entraînées absentes des cellules holdout saisonnier (cellules documentées).
+- Q-G0-5 : EXPESIGNO contient-il l'horodatage d'émission des alertes DR (H7) ?
+- Q-G0-6 : en cas de dépassement de budget, couper des tailles intermédiaires (garder au moins 3 tailles par famille)
+  ou toujours garder toutes les tailles ? Défaut : toutes les tailles, ordre de coupe inchangé.
+- Q-G0-7 : stockage des prévisions brutes (H6) : défaut = hors dépôt, `$WORK` sur Jean Zay et `DATA_ROOT` local, seuls
+  les résumés de métriques et manifestes versionnés.
+- Q-G0-8 : ajouter la définition de B-intra à `methodo.md` dans `tsfm-energy-bench` (défaut : oui, en ajout, sans
+  modifier les règles existantes).
 
 ## 9. Révisions
 | Version | Date | Changement | Raison | Validé par l'utilisateur |
 |---|---|---|---|---|
 | v0 | 2026-12-15 | Brouillon initial | — | non |
+| v1 | 2026-12-15 | Corrections issues de la relecture tour 1 (voir §8) ; questions Q-G0-1 à Q-G0-8 | Relecture | non |
 
 ## Annexe A — Demande d'origine (recopiée telle quelle)
 
@@ -436,7 +484,7 @@ mécanisme interne ni sur d'autres modèles.
 
 **Copiés tels quels**
 - `.claude/rules/methodo.md` (niveaux L/B/A, fuite, splits, équité, contamination) — **inchangé**, conformément à la
-  réponse 1. Seule note : la règle « au moins 3 seeds » s'applique aux modèles à échantillonnage et aux baselines
+  réponse 1, sauf l'ajout éventuel de la définition de B-intra (Q-G0-8). Seule note : la règle « au moins 3 seeds » s'applique aux modèles à échantillonnage et aux baselines
   entraînées ; un modèle déterministe zero-shot a une seule exécution, ce qui sera justifié par écrit dans chaque spec
   (la règle prévoit déjà « ou une justification écrite »).
 - `.claude/agents/` : `cartographe.md`, `doc-libs.md`, `litterature.md`, `reviewer-programme.md`, `reviewer-spec.md`,
