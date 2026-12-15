@@ -85,10 +85,12 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - 2027 : 01/01, 29/03.
 
   Un jour férié est traité comme un dimanche : profil de week-end pour le résidentiel, inoccupé pour le tertiaire.
-  Le régime d'Alsace-Moselle n'est pas modélisé. Le total de 22 a été recompté par l'utilisateur. **À vérifier pendant
-  le pipeline** : la liste est relue sur Légifrance (art. L3133-1, URL et date de consultation consignées dans le
-  compte rendu de T1), puis la mention est retirée de cette spec. Les dates de Pâques 2025-2027 (20/04, 05/04, 28/03)
-  sont vérifiées par un test de l'algorithme.
+  Le régime d'Alsace-Moselle n'est pas modélisé. Le total de 22 a été recompté par l'utilisateur. **Vérification
+  (2026-12-15)** : Légifrance (article L3133-1, LEGIARTI000033008128) a répondu HTTP 403 à l'accès automatisé, donc
+  l'article lui-même n'a pas été lu. Le repli est la fiche officielle Service-Public F2405
+  (service-public.gouv.fr/particuliers/vosdroits/F2405, « Vérifié le 01 janvier 2026 »), qui cite les articles
+  L3133-1 à L3133-3. Elle liste les 11 fêtes ci-dessus et confirme le lundi de Pâques 2026 (06/04) et 2027 (29/03).
+  Les dates de Pâques 2025-2027 (20/04, 05/04, 28/03) sont vérifiées par un test de l'algorithme.
 - **H9 — Événements rares** (modification de l'utilisateur). Deux processus de Poisson indépendants par bâtiment :
   - **absences** (bâtiment fermé ou logement vide) : taux de 2 par an, durée U{1..5} jours ; l'occupation tombe à 0
     (prises/process ramenées à leur base, éclairage nul, chauffage en mode inoccupé) ;
@@ -345,15 +347,20 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - [ ] T6-CA1 : BU donne une prévision cohérente, avec un bas inchangé (`-k bu`)
   - [ ] T6-CA2 : MinT donne une prévision cohérente à 1e-9 près (`-k coherent`) ; avec W = I, on retrouve OLS
     S(SᵀS)⁻¹Sᵀ (`-k ols`) ; G est invariante à W → cW (`-k invariance`)
-  - [ ] T6-CA3 : **oracle `hts`** (GPL-3 : aucun code de `hts` n'est copié dans le dépôt). Sur un cas fixé (résidus
-    générés avec une seed, stockés dans `tests/data/mint_oracle_inputs.csv`), `hts` (R) calcule λ, la covariance
-    shrink et la matrice G. Le script R d'appel et la version de `hts` sont consignés dans le compte rendu, et les
-    sorties sont stockées dans `tests/data/mint_oracle_hts.json`. L'implémentation numpy, écrite à partir des formules
-    de `notes/mint-shrink-estimateur.md`, doit les retrouver à 1e-10 près (`-k hts`). R et `hts` ne servent qu'à
-    produire l'oracle, une fois : ils ne sont pas des dépendances du dépôt. **R n'est pas installé dans ce conteneur**
-    (pas de paquet apt disponible au 2026-12-15) : si l'installation de R et de `hts` échoue au moment de T6, le
-    pipeline s'arrête et propose un repli à l'utilisateur, sans en choisir un seul. λ ∈ [0, 1]. Des
-    résidus iid à covariance diagonale donnent λ proche de 1 ; une structure à facteur fort donne λ < 0,5 (`-k lambda`)
+  - [ ] T6-CA3 : **repli décidé par l'utilisateur (2026-12-15), R n'étant pas disponible** (pas de paquet apt).
+    `hts` (GPL-3) n'est ni utilisé ni copié. Deux volets :
+    - (a) **tests de propriétés** (obligatoires) : sorties exactement cohérentes ; projecteur (une prévision déjà
+      cohérente est inchangée, à 1e-9 près) ; invariance à W → c·W ; W = I ≡ OLS ; λ = 1 ≡ WLS-var (W diagonale) ;
+      λ ∈ [0, 1] (`-k properties`) ;
+    - (b) **oracle Nixtla `hierarchicalforecast`** (Apache-2.0), installé dans un environnement jetable, hors
+      dépendances du dépôt. Le cas construit utilise des résidus de **moyenne exactement nulle par série**, ce qui
+      neutralise la divergence de centrage. Les entrées sont stockées dans `tests/data/mint_oracle_inputs.npz`, et la
+      version de Nixtla et les sorties (λ, matrice de réconciliation) dans `tests/data/mint_oracle_nixtla.json`.
+      L'écart de diviseur (n contre n − 1) ne change pas la matrice de réconciliation (invariance d'échelle). Critères :
+      matrices de réconciliation égales à 1e-8 près, et λ égaux à 1e-6 près (tolérance déclarée ; l'écart résiduel
+      éventuel est expliqué dans le compte rendu) (`-k nixtla`). **Si Nixtla ne peut pas être installé, le volet (a)
+      suffit pour clore C1**, et l'absence d'oracle externe est consignée comme limite dans cette spec et dans le
+      CHANGELOG.
   - [ ] T6-CA4 : multiplier les résidus du pas h par c_h ne change ni Ŵ ni λ après normalisation par pas
     (`-k step_norm`)
   - [ ] T6-CA5 : s1 = médiane des 48 λ_h calculés sur 31 vecteurs ; s2 = W diagonale non centrée ; s3 = 3 tranches de
