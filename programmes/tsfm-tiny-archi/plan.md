@@ -187,6 +187,10 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
     estimation MinT proposée au §4 (à valider) ; MinT sur la médiane déclaré heuristique dans E6b.
   - [ ] /research 3/4 (fiches des modèles B ; **licence TimesFM-3 en priorité** ; estimateur MinT-shrink ; lectures à
     boucler : BiHRNN, Moirai 1.0 Table 7, Chronos-2 groupe vs univarié en qualitatif)
+    - [x] Lectures à boucler (2026-12-15) → complément dans `notes/tsfm-groupe-hierarchique.md`. HRNN (IJF 2023) Table 2,
+      S-GRU partagé vs I-GRU par nœud : ablation partielle (capacité ×424, sans identifiant, sans seeds), E1 inchangé.
+      Moirai 0,904 : contradiction levée (remplacement par des plongements additifs, pas suppression). Chronos-2 :
+      qualitatif seulement.
   - [x] /research 4/4 (cartographie du dépôt) → `notes/toyforecast-cartographie.md` (2026-12-15). Dépôt minimal (une
     série, ponctuel, une origine par jour) : C1 n'ajoute que du code nouveau et l'ancien chemin reste intact
     (`reference_scores.json`). Points nouveaux pour la spec C1 : identifiant de run distinct de l'`exp_id` (collision à la

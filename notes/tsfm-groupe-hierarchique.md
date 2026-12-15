@@ -89,9 +89,72 @@ Hors objet (fiches des modèles : commande 3/4). Détail de design relevé dans 
   Sprangers, λ par niveau chez SHARQ et PROFHiT. Aucune comparaison contrôlée.
 - **MinT vs BU** : l'écart dépend de la base. Sur une base globale, la réconciliation aide peu ou dégrade (HierE2E avec
   OLS, Sprangers avec MinT-shrink en ponctuel). Sur une base locale ARIMA, MinT ≥ BU (HierarchicalForecast).
-- **Contradiction entre deux passages du sous-agent sur Moirai 1.0 (Table 7, 0,904)** : le passage de C0 1/4 l'a lu
-  comme « sans any-variate attention », celui-ci comme « biais any-variate remplacé par des plongements appris ».
-  **À vérifier dans la source** avant de citer ce chiffre.
+- **Moirai 1.0, Table 7 (0,904) : contradiction levée** (lecture ciblée du 2026-12-15, voir le complément plus bas). La
+  ligne s'intitule « w/o Any-variate Attention », mais le texte précise un **remplacement** par des plongements de
+  variable additifs appris. Formulation à citer : « remplacement des biais any-variate par des plongements de variable
+  additifs » ; à éviter : « sans attention entre variables ».
+
+## Complément (2026-12-15) : BiHRNN / HRNN, Moirai 1.0 Table 7, Chronos-2 groupe vs univarié
+Lectures demandées par l'utilisateur avant la clôture de C0 (passage ciblé du sous-agent `litterature`).
+
+### Modèle partagé vs modèle par nœud (E6)
+| Titre | Année | Lien | Protocole | Résultat clé | Limites |
+|---|---|---|---|---|---|
+| BiHRNN (Vilenko) | 2025 | [arXiv 2503.01893](https://arxiv.org/html/2503.01893v1) | IPC États-Unis (350 nœuds), Canada (293), Norvège (52) ; split 75/25 ; un pas ; RMSE relatif à AR(1) ; hyperparamètres par Optuna-TPE ; ni seeds, ni epochs, ni taille rapportés | RMSE moyen BiHRNN 0,966 / 0,795 / 0,767 (US / CA / NO), HRNN 1,028 / 0,824 / 0,832, I-GRU 1,215 / 0,892 / 0,866. S-GRU (GRU partagé) **défini dans le texte, mais absent des tables** | Pas de chiffre sur le partage. Anomalie relevée : I-GRU et HRNN ont des valeurs headline identiques dans les trois tables |
+| HRNN (Barkan, Benchimol, Caspi, Cohen, Hammer, Koenigstein ; IJF 2023) | 2020-23 | [arXiv 2011.07920v3](https://arxiv.org/pdf/2011.07920v3) (p. 1 à 20) | IPC-U américain, 424 nœuds sur 8 niveaux, 1994 à 2019 ; split 70/30 ; horizons 0 à 8 en récursif ; CV à 10 plis ; tests de Diebold-Mariano et MCS | Table 2, RMSE relatif aux horizons 0/1/2/3/4/8 : **S-GRU(4) 1,02 / 1,06 / 1,06 / 1,07 / 1,04 / 1,12** ; **I-GRU(4) 0,83 / 0,84 / 0,85 / 0,85 / 0,86 / 0,89** ; HRNN(4) 0,78 à 0,80 ; GBT(4) 0,83 à 0,86 | GRU **scalaire** (9 paramètres par nœud) : 1 jeu contre 424 ; S-GRU sans identifiant de nœud ni de niveau ; budget, epochs et seeds non rapportés |
+
+Les deux papiers définissent S-GRU par « a single GRU is used for all the time series that comprise the CPI hierarchy ».
+
+**Classement pour E1** : HRNN, Table 2, S-GRU vs I-GRU est une **ablation partielle**.
+- Le partage des poids est le seul facteur nominal, mais la capacité varie d'un facteur 424.
+- Le modèle partagé ne reçoit aucun identifiant de nœud.
+- Aucun budget égal ni aucune seed ne sont déclarés.
+
+BiHRNN est une **comparaison de systèmes**, sans chiffre sur le partage.
+
+Les écarts avec E6 sont nombreux : 424 nœuds contre 3 niveaux, un modèle minuscule, aucun conditionnement par niveau,
+pas de FLOPs égaux, prévision récursive à un pas. Ce que l'on peut en tirer : un modèle partagé de faible capacité et sans
+identifiant fait pire que des modèles par nœud et qu'AR(1). On **ne peut pas** en déduire que le partage est inférieur à
+budget égal. La source sert à motiver E6, pas à en prédire le sens. Elle confirme aussi un choix déjà fait : le bras
+multi-tâches reçoit un plongement de niveau.
+
+Les chiffres d'I-GRU diffèrent entre HRNN (0,83) et BiHRNN (1,215). Les périodes, les splits et le nombre de nœuds ne
+sont pas les mêmes : ces chiffres ne sont pas comparables.
+
+### Moirai 1.0, Table 7
+- Légende : « Ablation study on Monash benchmark. The aggregated normalized MAE, similarly calculated as in Figure 3 is
+  reported. »
+- Intitulé exact de la ligne : « w/o Any-variate Attention », 0,904 (complet : 0,655).
+- Texte de §4.3 : « Removing Any-variate Attention and using additive learned embeddings (randomizing variate index
+  during training to encourage permutation invariance) instead, leads to suboptimal results, showcasing the strength of
+  Any-variate Attention. »
+- **Verdict** : la variante **remplace** le mécanisme (aplatissement des variables avec biais d'attention binaires) par
+  des plongements additifs ; elle ne supprime vraisemblablement pas l'attention entre variables. Cette dernière nuance
+  est une inférence du sous-agent à partir de la définition de §3.1.2, sans vérification dans le code. Classement :
+  **ablation à un facteur sur l'encodage de l'identité de variable** (MoiraiSmall, Monash, seeds non vérifiées), pas sur
+  la présence de l'attention de groupe.
+- MoiraiSmall : 6 couches, d_model 384, ≈ 14 M.
+
+### Chronos-2 : mode groupe (ICL) vs univarié, d'après le texte seulement
+Les chiffres ne figurent que dans des figures (3, 4, 9 et 10) ; aucune table, annexe comprise d'après la page HTML.
+Citation **qualitative seulement** :
+- Le mode univarié est défini ainsi : « each time series in the batch is forecast independently, and covariates, if
+  present, are ignored » (§5.2).
+- Tâches univariées : « ICL provides improvements in skill score on univariate tasks », effet « especially strong on
+  Chronos Benchmark II », jeu qui contient « many tasks with short contexts ».
+- Tâches multivariées : « ICL yields only modest gains over univariate inference ».
+- Tâches avec covariables : « The largest gains with ICL are observed on tasks with covariates ».
+- Les études de cas (EPF-DE, Rossmann) sont choisies là où l'ICL gagne le plus : sélection favorable.
+- Classement : **ablation partielle** (mode d'inférence d'un même modèle, sans réentraînement sans groupe).
+
+### Conséquence pour E1 et le protocole
+- Le classement global ne change pas. **Aucune ablation publiée** ne compare un modèle partagé multi-niveaux à un modèle
+  par niveau à budget égal avec seeds : E6 apportera une information nouvelle, au niveau A.
+- L'ablation à un facteur publiée la plus proche sur l'attention entre séries reste celle de Toto 1.0 (+1,6 % de NLL).
+  Celle de Moirai porte sur l'encodage de l'identité de variable.
+- Chronos-2 indique, au niveau L faible et en qualitatif, que l'attention de groupe aide surtout avec des covariables
+  ou des contextes courts. Nous n'avons ni l'un ni l'autre (contexte de 336 pas, pas de covariables) : un effet modeste de
+  l'axe (b) est plausible. C'est une attente, pas une prédiction.
 
 ## Dans le dépôt (réutilisable / à étendre)
 Hors objet (commande 4/4).
@@ -147,13 +210,16 @@ Hors objet (commande 4/4).
      le contexte seul. À vérifier par un test en C4 : le parent ne doit pas révéler la somme future des enfants.
 
 ## Incertain / à vérifier
-- Moirai 1.0 Table 7 : sens exact de la variante à 0,904 (voir la contradiction plus haut) ; MoiraiSmall = 14 M.
-- Chronos-2 : chiffres de l'ICL vs univarié (figures 3 et 4) ; cadence exacte de l'alternance temps / groupe.
+- Moirai 1.0 Table 7 : seeds de l'ablation non vérifiées ; d_ff 1536 et 6 têtes de MoiraiSmall à vérifier dans la Table 4
+  (6 couches, d_model 384, ≈ 14 M confirmés).
+- Chronos-2 : aucune table ne compare l'ICL à l'univarié dans la page HTML ; l'annexe PDF n'a pas été relue page par
+  page.
+- Chronos-2 : cadence exacte de l'alternance temps / groupe.
 - Toto 1.0 : nombre de seeds de l'ablation ; annexe A.2 (masques) non lue.
 - MinT-shrink : forme exacte de l'estimateur (texte JASA non lu).
 - Repéré, non lu :
   - textes intégraux de Crossformer, CARD, Panagiotelis 2023, Ben Taieb et al. 2021 ;
-  - BiHRNN (2503.01893, GRU partagé vs par nœud : pertinent pour E6) ; Mancuso et al. (2006.00630) ; 2404.04070 ;
+  - Lin et al. 2022 (LSTM hiérarchiques) et Almosova et Andresen 2019, cités par BiHRNN et HRNN ; Mancuso et al. (2006.00630) ; 2404.04070 ;
     2508.11372 ; 2507.22053 ;
   - ERM (Ben Taieb et Koo 2019), PERMBU, COSMIC, Leddam ;
   - tableau d'ablation de Rangapuram 2023.

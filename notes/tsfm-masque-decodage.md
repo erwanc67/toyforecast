@@ -128,7 +128,7 @@ Lecture demandée par l'utilisateur avant la clôture de C0 (second passage du s
 |---|---|---|---|---|
 | Chronos, tables 7 à 10 ([arXiv 2403.07815](https://arxiv.org/html/2403.07815)) | T5 (encodeur bidirectionnel + décodeur à cross-attention) vs GPT-2 (pile causale unique) ; **taille aussi** (GPT-2 90 M ; T5 Mini 20 M, Small 46 M, Base 200 M, Large 710 M) ; placement de la supervision (à vérifier dans le code) | Données (TSMixup + KernelSynth), 200 K pas, batch 256, contexte 512, horizon 64, vocabulaire 4096 ; **décodage AR jeton par jeton dans les deux familles** | WQL B-I : T5 L/B/S/Mini 0,564 / 0,580 / 0,603 / 0,598, GPT-2 0,623. MASE B-I : 0,695 / 0,706 / 0,727 / 0,732 vs 0,741. WQL B-II : 0,645 / 0,662 / 0,667 / 0,678 vs 0,687. MASE B-II : 0,823 / 0,832 / 0,841 / 0,850 vs 0,852. Seeds : « 3 seeds » mentionnées pour Chronos, portée à vérifier | **ablation partielle** : la plus proche d'une ablation du masque, mais architecture, taille et supervision varient ensemble, et le décodage est AR (≠ notre une passe). Indice faible en faveur de l'encodeur bidirectionnel (GPT-2 90 M sous T5-Mini 20 M sur les quatre agrégats), non causal. Les auteurs ne commentent pas cette comparaison |
 | Toto 1.0, annexe E, Table 19 ([arXiv 2505.14766](https://arxiv.org/abs/2505.14766)) | Une composante retirée à la fois, 75 000 pas, NLL sur validation d'observabilité interne | Nombre de paramètres constant | Sans attention entre variables +1,6 % NLL ; sans robust loss +11,1 % ; sans mélange de Student-T +27,2 % ; sans causal scaling +27,3 %. La Fig. 3B nomme la 1re barre « No Factorized Attention », la table « No Variate-wise Attention » (incohérence de la source) | **Pas d'ablation du masque ni du décodage.** Toto : 151 M, patch 64 (cherché dans {16, 32, 64}), attention temporelle causale, attention entre variables bidirectionnelle, ratio 11:1 |
-| Moirai 1.0, Table 7 ([arXiv 2402.02592](https://arxiv.org/html/2402.02592)) | Une composante retirée à la fois, MoiraiSmall, Monash, MAE normalisée | – | Complet 0,655 ; sans any-variate attention 0,904 ; sans tailles de patch multiples 1,156 ; sans contraintes de taille de patch 0,720 ; sans mélange 0,740 ; sans LOTSA 0,809 ; sans packing 0,785 | **Pas d'ablation du masque ni du décodage.** Encodeur masqué, horizon en une passe par embedding de masque appris (même famille que notre bras de référence) |
+| Moirai 1.0, Table 7 ([arXiv 2402.02592](https://arxiv.org/html/2402.02592)) | Une composante retirée à la fois, MoiraiSmall, Monash, MAE normalisée | – | Complet 0,655 ; « w/o Any-variate Attention » 0,904 (biais any-variate **remplacés par des plongements de variable additifs appris**, §4.3 ; ce n'est pas une suppression de l'attention entre variables) ; sans tailles de patch multiples 1,156 ; sans contraintes de taille de patch 0,720 ; sans mélange 0,740 ; sans LOTSA 0,809 ; sans packing 0,785 | **Pas d'ablation du masque ni du décodage.** Encodeur masqué, horizon en une passe par embedding de masque appris (même famille que notre bras de référence) |
 | Yehya et al. 2026 ([arXiv 2611.02750](https://arxiv.org/html/2611.02750)) | Familles encodeur (bidirectionnel, une passe) vs décodeur (causal, AR avec rebouclage de la médiane) | ≈ 255 M, données, 100 K pas, batch 512 | Encodeur meilleur en précision | Reclassé : **comparaison de systèmes partiellement contrôlée** (les auteurs listent eux-mêmes les facteurs confondus) |
 
 **Conséquence pour E1** : le classement ne change pas. Il n'existe **aucune ablation publiée à un facteur sur le masque**.
@@ -139,11 +139,12 @@ surtout sur l'encodage du contexte (en causal, les patchs anciens ne voient pas 
 sous-agent, il faut s'attendre à un effet modeste. E9, à un seul facteur, apportera une information que la littérature
 ne fournit pas.
 
-**Attention entre séries (pour 2/4)** : les effets publiés divergent fortement (Moirai 0,655 → 0,904 sans l'attention ;
-Toto +1,6 %), sur des protocoles non comparables.
-**Contradiction** : en commande 2/4, le sous-agent lit la variante Moirai à 0,904 comme « biais any-variate remplacé
-par des plongements appris », et non comme une suppression de l'attention (voir `notes/tsfm-groupe-hierarchique.md`).
-À vérifier dans la source.
+**Attention entre séries (pour 2/4)** : les effets publiés divergent fortement (Moirai 0,655 → 0,904 quand on remplace le
+mécanisme any-variate par des plongements additifs ; Toto +1,6 % sans attention entre variables), sur des protocoles non comparables.
+**Contradiction levée (2026-12-15)** : l'intitulé exact de la Table 7 est « w/o Any-variate Attention », mais le texte
+(§4.3) dit « Removing Any-variate Attention and using additive learned embeddings (randomizing variate index during
+training to encourage permutation invariance) instead ». La variante **remplace** l'encodage d'identité de variable ;
+elle ne supprime pas l'attention entre variables (voir `notes/tsfm-groupe-hierarchique.md`).
 
 ### Taille de patch (décision (6) de C0)
 | Source | Tailles testées / utilisées | Fixé | Résultat | Limites |
