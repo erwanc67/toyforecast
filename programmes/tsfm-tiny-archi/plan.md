@@ -187,6 +187,11 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
     estimation MinT proposée au §4 (à valider) ; MinT sur la médiane déclaré heuristique dans E6b.
   - [ ] /research 3/4 (fiches des modèles B ; **licence TimesFM-3 en priorité** ; estimateur MinT-shrink ; lectures à
     boucler : BiHRNN, Moirai 1.0 Table 7, Chronos-2 groupe vs univarié en qualitatif)
+    - [x] Estimateur MinT-shrink (2026-12-15) → `notes/mint-shrink-estimateur.md`. La procédure validée **n'est pas
+      contredite**, mais c'est une extension maison, à déclarer (aucune référence ne normalise par pas ni ne regroupe les
+      horizons). Divergence entre références sur le **centrage** (Nixtla centre ; hts, fabletools, FoReco non). Texte du
+      JASA non ouvert : formule de λ vérifiée sur le code hts (première autrice) et la reformulation de 2021 seulement.
+      **À trancher** : centrage ; définition du vecteur pour s1 ; contrôle de définie positivité.
     - [x] Lectures à boucler (2026-12-15) → complément dans `notes/tsfm-groupe-hierarchique.md`. HRNN (IJF 2023) Table 2,
       S-GRU partagé vs I-GRU par nœud : ablation partielle (capacité ×424, sans identifiant, sans seeds), E1 inchangé.
       Moirai 0,904 : contradiction levée (remplacement par des plongements additifs, pas suppression). Chronos-2 :
