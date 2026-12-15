@@ -1,6 +1,6 @@
 # Programme : Architecture d'un squelette transformer pour un TSFM énergie léger et multi-échelle (rodage « Tiny »)
 
-- Slug : `tsfm-tiny-archi` · Statut : validé (v3.5)
+- Slug : `tsfm-tiny-archi` · Statut : validé (v3.6)
 - Créé le : 2026-12-14 · Dernière mise à jour : 2026-12-15
 - Demande d'origine : annexe A (première demande) et annexe B (corrections et réponses de l'utilisateur)
 
@@ -119,7 +119,7 @@ dépendent d'une proposition encore à décider.
 | Axes (priorité) | (c) > (b) > (a). Patching et loss fixés | utilisateur |
 | Benchmark B | **Liste confirmée en C0 (2026-12-15)** : Chronos-2, **Chronos-3-tiny** (≈ 24,7 M, `amazon/chronos-3-tiny`, mode texte non utilisé), TimesFM-3, Toto-2.0 (4m, 22m, 313m), TiRex si son coût CPU est raisonnable. Plus J-1, J-7, squelette de référence (en domaine) et LightGBM à lags (en domaine). Chronos-2, Chronos-3, TimesFM-3 et Toto en mode univarié **et** groupé par sous-arbre. **Retirés** : Moirai 2.0 (non installable sous Python 3.13) ; TTM-r2 (pas de contexte 336, donc information inégale, et pas de quantiles en zero-shot), qui reviendra avec le jumeau MLP-Mixer, hors de ce programme. Toto-2.0-4m reste le repère de taille comparable | utilisateur (C0) |
 | Contexte des TSFM | 336 pas pour tous (comparaison à information égale) ; si 336 n'est pas multiple de la taille de patch d'un modèle, padding à gauche selon la convention du modèle, documenté par modèle | relecture tour 2 |
-| Ordre de coupe (si budget) | **B est réduit avant toute ablation** (B est une référence non causale). 1. Sous-échantillon d'origines (ex. 1 jour sur 2) pour TimesFM-3 et Toto-313m : ces modèles sont comparés sur ce sous-échantillon, où **tous** les autres modèles sont aussi scorés ; 2. retrait de Toto-313m groupé, puis de **Chronos-3-tiny**, puis de TimesFM-3 groupé ; 3. retrait de TiRex. Ensuite seulement : 2×2, puis contrôle ×2 tokens limité à l'axe (c). C3 et C4 ne sont jamais réduits pour faire place à B | utilisateur + relecture |
+| Ordre de coupe (si budget) | **B est réduit avant toute ablation** (B est une référence non causale). 1. Sous-échantillon d'origines (ex. 1 jour sur 2) pour TimesFM-3 et Toto-313m : ces modèles sont comparés sur ce sous-échantillon, où **tous** les autres modèles sont aussi scorés ; 2. retrait de Toto-313m groupé, puis de TimesFM-3 groupé, puis de **Chronos-3-tiny groupé** ; 3. retrait de TiRex. **Chronos-3-tiny en mode univarié n'est jamais coupé** (modèle le moins coûteux de B, référence actuelle de la famille Chronos). Ensuite seulement : 2×2, puis contrôle ×2 tokens limité à l'axe (c). C3 et C4 ne sont jamais réduits pour faire place à B | utilisateur + relecture |
 | Contamination | Nulle par construction (synthétique). TSFMAudit pour le réel | utilisateur |
 | Licences | Vérifiées en C0 (`notes/tsfm-fiches-modeles-B.md`). TimesFM-3 : poids sous TimesFM Non-Commercial License v1.0, usage recherche autorisé, **ni redistribution des poids ou d'un dérivé (fine-tuning compris), ni production** : poids gardés dans un cache hors dépôt, jamais versionnés ni publiés. Chronos-2, Chronos-3, Toto-2.0 : Apache-2.0 ; TiRex : NXAI Community License ; LightGBM : MIT | utilisateur + C0 |
 
@@ -251,11 +251,14 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
     - **Chargement de Chronos-2 et Chronos-3-tiny** avec une seule version épinglée de `chronos-forecasting` (3.0.0) :
       vérifié sur le paquet en C0 (les deux pipelines sont exportés par `chronos` 3.0.0 et `BaseChronosPipeline` aiguille
       selon `chronos_pipeline_class` de la config) ; installation réelle et chargement à tester en C1, avec la mesure de coût.
-    - **Choix d'implémentation du squelette : torch pur ou HuggingFace Transformers** (`PreTrainedModel` / config). Proposition
-      à argumenter dans la spec (voir §6 C1, « Proposition d'implémentation ») et à valider par l'utilisateur.
+    - **Test d'indépendance au batch** pour Chronos-2 et Chronos-3 en mode univarié : la prévision d'une série reste
+      identique, à la tolérance déclarée, quand on change `batch_size` et la composition du batch (protège contre un
+      `cross_learning` resté actif).
+    - **Implémentation du squelette : torch pur** (validé par l'utilisateur, 2026-12-15), **sous réserve de la vérification
+      de l'API de `PyTorchModelHubMixin`** dans `/spec` C1 (voir « Implémentation du squelette » ci-dessous).
     - Contraintes : numpy et pandas seulement pour le socle (les tests de padding, de chargement et les mesures de coût de B
       utilisent l'extra `[tsfm]`) ; smoke run < 30 s inchangé ; `tests/reference_scores.json` inchangé.
-- Proposition d'implémentation du squelette (à valider dans `/spec` C1) : **torch pur** (`nn.Module`), avec une config
+- Implémentation du squelette (**validée par l'utilisateur**, sous réserve de la vérification de l'API du mixin en `/spec` C1) : **torch pur** (`nn.Module`), avec une config
   en dataclass sérialisée en JSON et des poids en safetensors ; publication éventuelle sur le hub par un mixin léger de
   `huggingface_hub` (par ex. `PyTorchModelHubMixin`, **API à vérifier** en `/spec`), sans `transformers` dans le cœur.
   Arguments :
@@ -266,7 +269,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 
   Contrepartie : pas d'`AutoModel` ni de `Trainer`. Un adaptateur `PreTrainedModel` fin pourra être ajouté plus tard autour
   du cœur, sans le modifier, si la publication l'exige.
-- Critère de sortie : tests verts ; test de padding de Toto vert ; Chronos-2 et Chronos-3 chargés avec une seule version ;
+- Critère de sortie : tests verts ; test de padding de Toto vert ; test d'indépendance au batch de Chronos-2 et Chronos-3 vert ; Chronos-2 et Chronos-3 chargés avec une seule version ;
   J-1 et J-7 scorés à tous les niveaux ; temps de génération et
   d'évaluation mesurés, ainsi que **coût d'inférence de B** (1 modèle léger et 1 lourd, sur quelques origines) et
   **coût d'une couche d'attention de groupe** (31 séries par sous-arbre) ; si A est impraticable au vu de ces mesures,
@@ -387,7 +390,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
   accord pour dépasser 10 h, **avant** C2. Chaque lot est soumis avec une estimation mesurée sur un run.
 - **Effet de la liste B de C0 sur le budget (v3.5)** : retrait de Moirai 2.0 et de TTM-r2, ajout de Chronos-3-tiny (≈ 25 M,
   deux modes, val-B et test). Effet net **non estimé** : aucun coût CPU officiel n'est publié. Il sera mesuré en C1, puis
-  l'estimation de B en C2 et C5 sera révisée. Chronos-3-tiny est dans l'ordre de coupe, après Toto-313m groupé.
+  l'estimation de B en C2 et C5 sera révisée. Seul le mode groupé de Chronos-3-tiny est dans l'ordre de coupe (après Toto-313m groupé et TimesFM-3 groupé) ; son mode univarié n'est jamais coupé.
 - **Points ouverts explicites** : contrôle ×4 (≈ 8 M) sur Jean Zay (P1) ; **TiRex-2** (multivarié, non ajouté à B) ; **TTM** (avec le jumeau MLP-Mixer, hors programme) ; **robustesse de l'axe (a) à la taille de patch (P = 8)**, non retenue (décision C0 : budget ≈ 9,9 h au maximum, axe le moins prioritaire, effet attendu modeste) ; biais d'attention parent/enfant et autres cadences d'attention de groupe (limites de design, C0) ; horizon d'une semaine ; saisons hors chauffe ;
   réconciliation probabiliste ; données réelles (EXPESIGNO, BuildingElectricity, avec TSFMAudit).
 - **Risques**
@@ -436,6 +439,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 | v3.3 | 2026-12-15 | C0 décisions (3) et (6) : P = 16 ; designs d'attention de groupe et de tête multi-niveaux ; P = 8, biais parent/enfant et cadences en points ouverts ; E9 « à P = 16 » ; E6b : MinT heuristique et estimation ; proposition d'estimation MinT au §4 | Décisions de l'utilisateur, sans relecture ; estimation MinT en attente de validation | **oui** (2026-12-15) |
 | v3.4 | 2026-12-15 | Estimation MinT validée (normalisation par pas, sensibilités λ sur 31 vecteurs et WLS diagonale, robustesse de E6b) ; éléments de la cartographie et règle de reproductibilité torch ajoutés aux inputs de C1 | Décisions de l'utilisateur, sans relecture ; sous réserve de la vérification de l'estimateur | **oui** (2026-12-15) |
 | v3.5 | 2026-12-15 | Clôture de C0 : liste B (Moirai 2.0 et TTM-r2 retirés, Chronos-3-tiny ajouté et placé dans l'ordre de coupe après Toto-313m) ; licences ; précisions MinT (pas de centrage, s1 = médiane des λ_h, plancher journalisé, extension maison) ; réglages B à déclarer en C2 ; test de padding Toto, chargement Chronos et choix torch pur / Transformers dans les inputs de C1 ; TiRex-2 et TTM en points ouverts | Décisions de l'utilisateur, sans relecture | **oui** (2026-12-15) |
+| v3.6 | 2026-12-15 | Ordre de coupe de B corrigé (Toto-313m groupé, puis TimesFM-3 groupé, puis Chronos-3-tiny groupé ; Chronos-3-tiny univarié jamais coupé) ; test d'indépendance au batch de Chronos-2 et Chronos-3 ajouté à C1 ; torch pur validé sous réserve de l'API du mixin | Décisions de l'utilisateur, sans relecture | **oui** (2026-12-15) |
 
 ## Annexe A — Demande d'origine
 
