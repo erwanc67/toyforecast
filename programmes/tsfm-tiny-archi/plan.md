@@ -185,8 +185,12 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
     chaque bloc, pas de position dans le groupe) ; tête = plongement de niveau additif, pondération P4 inchangée.
     **Décisions (3) et (6) prises (2026-12-15)** : designs acceptés (§4), P = 16, contrôle P = 8 en point ouvert ;
     estimation MinT proposée au §4 (à valider) ; MinT sur la médiane déclaré heuristique dans E6b.
-  - [ ] /research 3/4 (fiches des modèles B ; **licence TimesFM-3 en priorité** ; estimateur MinT-shrink ; lectures à
+  - [x] /research 3/4 (fiches des modèles B ; **licence TimesFM-3 en priorité** ; estimateur MinT-shrink ; lectures à
     boucler : BiHRNN, Moirai 1.0 Table 7, Chronos-2 groupe vs univarié en qualitatif)
+    - [x] Fiches B (2026-12-15) → `notes/tsfm-fiches-modeles-B.md`. **TimesFM-3** : poids sous TimesFM Non-Commercial
+      License v1.0, usage recherche autorisé, ni redistribution ni production. **Moirai 2.0** : non installable sous
+      Python 3.13. **TTM-r2** : pas de contexte 336, pas de quantiles en zero-shot. Faits nouveaux : Chronos-3
+      (04/12/2026), TiRex-2. **Liste B à confirmer par l'utilisateur** (critère de sortie de C0).
     - [x] Estimateur MinT-shrink (2026-12-15) → `notes/mint-shrink-estimateur.md`. La procédure validée **n'est pas
       contredite**, mais c'est une extension maison, à déclarer (aucune référence ne normalise par pas ni ne regroupe les
       horizons). Divergence entre références sur le **centrage** (Nixtla centre ; hts, fabletools, FoReco non). Texte du
