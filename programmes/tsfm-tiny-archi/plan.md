@@ -187,7 +187,11 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
     estimation MinT proposée au §4 (à valider) ; MinT sur la médiane déclaré heuristique dans E6b.
   - [ ] /research 3/4 (fiches des modèles B ; **licence TimesFM-3 en priorité** ; estimateur MinT-shrink ; lectures à
     boucler : BiHRNN, Moirai 1.0 Table 7, Chronos-2 groupe vs univarié en qualitatif)
-  - [ ] /research 4/4 (cartographie du dépôt)
+  - [x] /research 4/4 (cartographie du dépôt) → `notes/toyforecast-cartographie.md` (2026-12-15). Dépôt minimal (une
+    série, ponctuel, une origine par jour) : C1 n'ajoute que du code nouveau et l'ancien chemin reste intact
+    (`reference_scores.json`). Points nouveaux pour la spec C1 : identifiant de run distinct de l'`exp_id` (collision à la
+    seconde), aiguillage du runner par type d'expérience, règle de reproductibilité torch, suite de tests < 120 s,
+    smoke hiérarchique réduit, `results/` dans `.gitignore`, `compute.md:8` à étendre à `runs.csv`.
 
 ### C1 — Socle : hiérarchie synthétique, protocole d'évaluation, réconciliation, journal de runs
 - Décision attendue : protocole figé jusqu'à la fin du programme ; option A confirmée praticable.
