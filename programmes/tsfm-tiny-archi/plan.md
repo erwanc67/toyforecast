@@ -1,6 +1,6 @@
 # Programme : Architecture d'un squelette transformer pour un TSFM énergie léger et multi-échelle (rodage « Tiny »)
 
-- Slug : `tsfm-tiny-archi` · Statut : validé (v3.4)
+- Slug : `tsfm-tiny-archi` · Statut : validé (v3.5)
 - Créé le : 2026-12-14 · Dernière mise à jour : 2026-12-15
 - Demande d'origine : annexe A (première demande) et annexe B (corrections et réponses de l'utilisateur)
 
@@ -96,7 +96,7 @@ dépendent d'une proposition encore à décider.
 | Taille de patch | **P = 16** en entrée et en sortie, dans tous les bras (21 patchs de contexte, 3 patchs de sortie ; valeur de Chronos-2). Contrôle de robustesse à P = 8 **non retenu** (point ouvert, §7) | utilisateur (C0, 2026-12-15) |
 | Attention de groupe (C0) | Design Chronos-2 : masque 2D construit à partir d'un `group_id` ; alternance attention temporelle / attention de groupe **à chaque bloc** ; RoPE dans le temps seulement, aucun encodage de position dans le groupe ; groupes de tailles hétérogènes dans un même batch ; l'attention de groupe s'applique aussi aux patchs futurs masqués. Groupes du plan inchangés (C4). **Limites déclarées** : biais d'attention parent/enfant et autres cadences (Toto 11:1, Toto 2.0 en dernière couche) hors périmètre | utilisateur (C0) |
 | Tête multi-niveaux (C0) | Plongement de niveau additif sur les tokens ; normalisation par instance sur le contexte seul ; pinball 9 quantiles. Pondération P4 **déclarée comme condition** (aucune comparaison contrôlée publiée) | utilisateur (C0) |
-| Estimation MinT (C0) | **Validée par l'utilisateur (2026-12-15), sous réserve de la vérification de l'estimateur en C0 3/4.** Résidus de la médiane (y − q0,5) de **chaque bras et chaque seed**, sur val-A (31 origines à 00:00 × 48 pas), vecteurs de 372 séries. **Normalisation par pas** : avant regroupement, les résidus du pas h sont divisés par leur échelle k̂_h = RMS des résidus sur toutes les séries et toutes les origines à ce pas (un scalaire par h), ce qui applique W_h = k_h·W de façon cohérente et évite que les pas lointains dominent. **Regroupement des 48 pas** (31 × 48 = 1 488 vecteurs normalisés) → une seule matrice W par bras et par seed, la matrice de réconciliation étant invariante à k_h. **Corrélation entre pas** : taille effective entre 31 et 1 488, intensité de shrinkage probablement sous-estimée (déclaré dans E6b). Estimation par horizon écartée (31 vecteurs pour 372 séries). **Sensibilités, hors décision et sans correction de Holm supplémentaire** : (s1) λ estimé sur 31 vecteurs indépendants (un par origine) au lieu des 1 488 ; (s2) WLS à W diagonale (variances seules) ; (s3) estimation par tranche de 16 pas. Si le verdict de E6b diffère entre MinT-shrink et (s1) ou (s2), il est **rapporté comme non robuste**. Toute divergence entre cette procédure et une implémentation de référence (papier, Nixtla, hts / fable) est signalée à l'utilisateur | utilisateur (C0) |
+| Estimation MinT (C0) | **Validée par l'utilisateur (2026-12-15), sous réserve de la vérification de l'estimateur en C0 3/4.** Résidus de la médiane (y − q0,5) de **chaque bras et chaque seed**, sur val-A (31 origines à 00:00 × 48 pas), vecteurs de 372 séries. **Normalisation par pas** : avant regroupement, les résidus du pas h sont divisés par leur échelle k̂_h = RMS des résidus sur toutes les séries et toutes les origines à ce pas (un scalaire par h), ce qui applique W_h = k_h·W de façon cohérente et évite que les pas lointains dominent. **Regroupement des 48 pas** (31 × 48 = 1 488 vecteurs normalisés) → une seule matrice W par bras et par seed, la matrice de réconciliation étant invariante à k_h. **Corrélation entre pas** : taille effective entre 31 et 1 488, intensité de shrinkage probablement sous-estimée (déclaré dans E6b). Estimation par horizon écartée (31 vecteurs pour 372 séries). **Sensibilités, hors décision et sans correction de Holm supplémentaire** : (s1) λ estimé sur 31 vecteurs indépendants (un par origine) au lieu des 1 488 ; (s2) WLS à W diagonale (variances seules) ; (s3) estimation par tranche de 16 pas. Si le verdict de E6b diffère entre MinT-shrink et (s1) ou (s2), il est **rapporté comme non robuste**. **Précisions validées après vérification de l'estimateur (2026-12-15, `notes/mint-shrink-estimateur.md`)** : λ de Schäfer-Strimmer, cible diagonale, borné à [0, 1] (comme hts, fabletools, Nixtla) ; **pas de centrage des résidus** (moments bruts, division par n), ni pour MinT ni pour la sensibilité WLS (comme hts, fabletools, FoReco ; Nixtla centre) ; s1 = **médiane des 48 λ_h**, chaque λ_h calculé sur les 31 vecteurs indépendants du pas h, puis W = λ·diag(Ŝ) + (1 − λ)·Ŝ avec Ŝ sur les 1 488 vecteurs ; **contrôle de définie positivité** avec plancher de diagonale déclaré, **nombre d'activations du plancher journalisé par bras et par seed**. La normalisation par pas et le regroupement des horizons sont une **extension maison** (aucune référence ne le fait). Toute divergence entre cette procédure et une implémentation de référence (papier, Nixtla, hts / fable) est signalée à l'utilisateur | utilisateur (C0) |
 | Frontières des splits | **origine + horizon ≤ fin du split** : aucune cible ne déborde dans le split suivant (fenêtres d'entraînement dans le train, sweep LR et résidus MinT dans val-A, décisions dans val-B, rapport dans le test). Le contexte peut remonter dans les splits précédents (passé connu) | relecture tour 2 |
 | Origines (P7) | val-A : 1 par jour à 00:00 (sweep LR, résidus MinT). 4 par jour (00:00, 06:00, 12:00, 18:00) sur val-B et test, identiques pour tous les modèles. Pour B : **sous-ensemble fixe** (1 origine par jour à 00:00) sur val-B et sur le test ; les modèles A y sont aussi scorés pour la comparaison avec B (les décisions A restent prises sur les 4 origines/jour) | P7 |
 | Sortie | 9 quantiles (0,1 … 0,9) ; médiane = q0,5 | utilisateur |
@@ -117,11 +117,11 @@ dépendent d'une proposition encore à décider.
 | Dépendances | Extra `[tsfm]` (torch CPU, paquets des modèles, lightgbm), environnement séparé si nécessaire ; smoke run sans torch | utilisateur |
 | Journal (P9) | `experiments/runs.csv` (une ligne par run, runner seul) | P9 |
 | Axes (priorité) | (c) > (b) > (a). Patching et loss fixés | utilisateur |
-| Benchmark B | Chronos-2, TimesFM-3, Toto-2.0 (4m, 22m, 313m), TTM-r2 ; Moirai 2.0 et TiRex si leur coût CPU est raisonnable. Plus J-1, J-7, squelette de référence (en domaine) et LightGBM à lags (en domaine). Chronos-2, TimesFM-3 et Toto en mode univarié **et** groupé par sous-arbre | utilisateur |
+| Benchmark B | **Liste confirmée en C0 (2026-12-15)** : Chronos-2, **Chronos-3-tiny** (≈ 24,7 M, `amazon/chronos-3-tiny`, mode texte non utilisé), TimesFM-3, Toto-2.0 (4m, 22m, 313m), TiRex si son coût CPU est raisonnable. Plus J-1, J-7, squelette de référence (en domaine) et LightGBM à lags (en domaine). Chronos-2, Chronos-3, TimesFM-3 et Toto en mode univarié **et** groupé par sous-arbre. **Retirés** : Moirai 2.0 (non installable sous Python 3.13) ; TTM-r2 (pas de contexte 336, donc information inégale, et pas de quantiles en zero-shot), qui reviendra avec le jumeau MLP-Mixer, hors de ce programme. Toto-2.0-4m reste le repère de taille comparable | utilisateur (C0) |
 | Contexte des TSFM | 336 pas pour tous (comparaison à information égale) ; si 336 n'est pas multiple de la taille de patch d'un modèle, padding à gauche selon la convention du modèle, documenté par modèle | relecture tour 2 |
-| Ordre de coupe (si budget) | **B est réduit avant toute ablation** (B est une référence non causale). 1. Sous-échantillon d'origines (ex. 1 jour sur 2) pour TimesFM-3 et Toto-313m : ces modèles sont comparés sur ce sous-échantillon, où **tous** les autres modèles sont aussi scorés ; 2. retrait de Toto-313m groupé, puis de TimesFM-3 groupé ; 3. retrait de Moirai 2.0 / TiRex. Ensuite seulement : 2×2, puis contrôle ×2 tokens limité à l'axe (c). C3 et C4 ne sont jamais réduits pour faire place à B | utilisateur + relecture |
+| Ordre de coupe (si budget) | **B est réduit avant toute ablation** (B est une référence non causale). 1. Sous-échantillon d'origines (ex. 1 jour sur 2) pour TimesFM-3 et Toto-313m : ces modèles sont comparés sur ce sous-échantillon, où **tous** les autres modèles sont aussi scorés ; 2. retrait de Toto-313m groupé, puis de **Chronos-3-tiny**, puis de TimesFM-3 groupé ; 3. retrait de TiRex. Ensuite seulement : 2×2, puis contrôle ×2 tokens limité à l'axe (c). C3 et C4 ne sont jamais réduits pour faire place à B | utilisateur + relecture |
 | Contamination | Nulle par construction (synthétique). TSFMAudit pour le réel | utilisateur |
-| Licences | Poids TimesFM-3 non commerciaux (recherche OK, à signaler) ; autres modèles vérifiés en C0 | utilisateur |
+| Licences | Vérifiées en C0 (`notes/tsfm-fiches-modeles-B.md`). TimesFM-3 : poids sous TimesFM Non-Commercial License v1.0, usage recherche autorisé, **ni redistribution des poids ou d'un dérivé (fine-tuning compris), ni production** : poids gardés dans un cache hors dépôt, jamais versionnés ni publiés. Chronos-2, Chronos-3, Toto-2.0 : Apache-2.0 ; TiRex : NXAI Community License ; LightGBM : MIT | utilisateur + C0 |
 
 ## 5. Matrice de preuves
 Condition commune à tous les E de niveau A, dite « conditions D » : ≈ 2 M de paramètres, corpus synthétique D (hiérarchie
@@ -131,13 +131,13 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 
 | # | Affirmation visée | Niveau | Cycle | Statut | Preuve |
 |---|---|---|---|---|---|
-| E1 | « Les auteurs de M rapportent que [élément] aide, [à budget égal ou non], à l'échelle S » — une ligne par élément, avec sa classe de preuve | L | C0 | en cours (masque, décodage, groupe, hiérarchique faits) | `notes/tsfm-masque-decodage.md`, `notes/tsfm-groupe-hierarchique.md` |
+| E1 | « Les auteurs de M rapportent que [élément] aide, [à budget égal ou non], à l'échelle S » — une ligne par élément, avec sa classe de preuve | L | C0 | **fait** (C0) | `notes/tsfm-masque-decodage.md`, `notes/tsfm-groupe-hierarchique.md` |
 | E2 | « Le modèle M obtient en zero-shot un WQL relatif à J-7 de X au niveau k sur D » | B | C2 | à faire | |
 | E3 | « Dans la famille Toto-2.0, le modèle 4m obtient X, 22m Y, 313m Z sur D » — comparaison de systèmes : budgets et données de pré-entraînement peuvent différer selon la taille ; aucune attribution causale à la taille, même dans la famille | B | C2 | à faire | |
 | E4 | « En mode groupé par sous-arbre, M obtient X contre Y en univarié » — indice externe sur (b), sans valeur causale pour notre architecture | B | C2 | à faire | |
 | E5 | « Le squelette de référence (en domaine) obtient X, contre Y pour les TSFM zero-shot et Z pour LightGBM » — protocoles distincts, sans attribution au pré-entraînement ni à la taille | B | C2 | à faire | |
 | E6 | « Dans les conditions D, avec (a) = [réf.] et b = off, à **FLOPs d'entraînement égaux** et tokens par niveau égaux, chaque modèle par niveau ayant la taille de la référence (≈ 2 M ; paramètres totaux ×3, déclaré), LR choisi par bras (sweep de 3 sur val-A), pondération P4 : trois modèles par niveau [améliorent / n'améliorent pas] le WQL de X % [IC] par rapport à un modèle multi-tâches unique. Conditions : 12 séries au niveau poste ; surapprentissage au niveau poste dans le bras multi-tâches [observé / non observé] (loss val-A par niveau) » | A | C3 | à faire | |
-| E6b | « Sur l'architecture retenue en C3, la médiane réconciliée [BU/MinT] obtient un MASE [inférieur/supérieur] de X % [IC, Holm] ; sa cohérence est exacte par construction ; cohérence rapportée **avec et sans** réconciliation pour les deux architectures ; covariance MinT estimée sur val-A (octobre, mi-saison : limite), 48 pas normalisés par pas puis regroupés (W_h = k_h·W), intensité de shrinkage probablement sous-estimée à cause de la corrélation entre pas ; verdict [robuste / non robuste] aux sensibilités λ sur 31 vecteurs et WLS diagonale ; **MinT appliqué à la médiane est une heuristique** (MinT est dérivé pour la MSE et des prévisions de base non biaisées ; les autres quantiles ne sont pas réconciliés) » — affirmation sur un post-traitement, pas sur l'architecture | A | C3 | à faire | |
+| E6b | « Sur l'architecture retenue en C3, la médiane réconciliée [BU/MinT] obtient un MASE [inférieur/supérieur] de X % [IC, Holm] ; sa cohérence est exacte par construction ; cohérence rapportée **avec et sans** réconciliation pour les deux architectures ; covariance MinT estimée sur val-A (octobre, mi-saison : limite), 48 pas normalisés par pas puis regroupés (W_h = k_h·W) — **extension maison**, aucune implémentation de référence ne normalisant par pas ni ne regroupant les horizons —, résidus non centrés, intensité de shrinkage probablement sous-estimée à cause de la corrélation entre pas ; verdict [robuste / non robuste] aux sensibilités λ sur 31 vecteurs et WLS diagonale ; **MinT appliqué à la médiane est une heuristique** (MinT est dérivé pour la MSE et des prévisions de base non biaisées ; les autres quantiles ne sont pas réconciliés) » — affirmation sur un post-traitement, pas sur l'architecture | A | C3 | à faire | |
 | E7 | « Dans les conditions D, avec (a) = [réf.] et la stratégie [C3], à paramètres égaux (±5 %, ajustement de d_ff) et mêmes tokens : ajouter une attention de groupe [définition] [améliore / n'améliore pas] le WQL de X % [IC] » | A | C4 | à faire | |
 | E8 | « La cellule retenue après sélection parmi 4 sur val-B (sans correction de multiplicité) est … ; b est défini différemment selon c (sous-arbre ou frères), donc l'interaction rapportée est confondue avec la définition du groupe » — seulement si le 2×2 est déclenché | A | C4 | à faire (conditionnel) | |
 | E9 | « Dans les conditions D, **à P = 16**, sur la configuration retenue après C4, décodage fixé **en une passe** avec tokens futurs masqués, **objectif et supervision fixés** (seules les positions futures sont supervisées dans les deux bras) : passer du masque **bidirectionnel** (réf.) au masque **causal** [améliore / n'améliore pas] le WQL de X % [IC] ; erreur par pas d'horizon (1 à 48) rapportée ; coût d'inférence identique par construction. » Ceci est l'**effet du masque à objectif et supervision fixés**, et **jamais** une comparaison « encoder-only vs decoder-only » : le bras causal n'est pas un decoder-only standard (TimesFM et Toto supervisent toutes les positions du contexte) | A | C5 | à faire | |
@@ -147,7 +147,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 ## 6. Cycles
 | Cycle | Objectif (une décision) | Dépend de | Commandes | Budget | Critère de sortie | État |
 |---|---|---|---|---|---|---|
-| C0 | Définition et valeur de référence de l'axe (a) ; liste B ; designs de l'attention de groupe et de la tête multi-niveaux ; **P1 à P10 tranchés** | — | /research ×4 | ≈ 2 à 3 h d'agents, aucun calcul | Notes sourcées ; E1 ; axe (a) défini ; P1 à P10 tranchés par l'utilisateur | en cours (2/4) |
+| C0 | Définition et valeur de référence de l'axe (a) ; liste B ; designs de l'attention de groupe et de la tête multi-niveaux ; **P1 à P10 tranchés** | — | /research ×4 | ≈ 2 à 3 h d'agents, aucun calcul | Notes sourcées ; E1 ; axe (a) défini ; P1 à P10 tranchés par l'utilisateur | **terminé** (2026-12-15) |
 | C1 | Socle figé : hiérarchie (option A), splits, métriques, inférence, fonction de décision, réconciliation, journal | C0 | /spec, /pipeline, /analyse | < 10 min de calcul | Tests verts ; sommes exactes ; J-1 et J-7 scorés ; coûts de B et de l'attention de groupe mesurés | à faire |
 | C2 | Référence validée et puissance connue (**bloquant pour C3**) ; cibles B enregistrées (**non bloquant**) | C1 | /spec ×2, /pipeline ×2, /analyse | ≈ 2,3 h (référence ≈ 1,3 h ; B val-B ≈ 1 h) | Référence > J-7 sur val-B à tous les niveaux ; MDE ≤ 2 % ou règle de repli appliquée ; E2 à E5 | à faire |
 | C3 | Stratégie hiérarchique retenue (architecture) et post-traitement retenu | C2 (partie référence) | /spec, /pipeline, /analyse | ≈ 1,3 h | Critère appliqué à C3 (i) et C3 (ii) ; E6 et E6b statués sur val-B | à faire |
@@ -200,6 +200,11 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
       S-GRU partagé vs I-GRU par nœud : ablation partielle (capacité ×424, sans identifiant, sans seeds), E1 inchangé.
       Moirai 0,904 : contradiction levée (remplacement par des plongements additifs, pas suppression). Chronos-2 :
       qualitatif seulement.
+  - **Clôture (2026-12-15)** : critère de sortie rempli. Notes : `notes/tsfm-masque-decodage.md`,
+    `notes/tsfm-groupe-hierarchique.md`, `notes/tsfm-fiches-modeles-B.md`, `notes/mint-shrink-estimateur.md`,
+    `notes/toyforecast-cartographie.md`. E1 rempli élément par élément. Décisions : axe (a) = masque, référence
+    bidirectionnelle, une passe, P = 16 ; designs d'attention de groupe et de tête multi-niveaux ; estimation MinT ;
+    liste B (Moirai 2.0 et TTM-r2 retirés, Chronos-3-tiny ajouté). Aucun calcul lancé.
   - [x] /research 4/4 (cartographie du dépôt) → `notes/toyforecast-cartographie.md` (2026-12-15). Dépôt minimal (une
     série, ponctuel, une origine par jour) : C1 n'ajoute que du code nouveau et l'ancien chemin reste intact
     (`reference_scores.json`). Points nouveaux pour la spec C1 : identifiant de run distinct de l'`exp_id` (collision à la
@@ -240,8 +245,29 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
       l'entraînement), ratio tokens/paramètres. Format documenté pour l'étude de dimensionnement.
     - Mise à jour de `.claude/rules/data.md` pour autoriser le générateur hiérarchique (avec l'accord de l'utilisateur, P9).
     - Mises à jour de règles de P9 (data.md, compute.md), avec accord.
-    - Contraintes : numpy et pandas seulement ; smoke run < 30 s inchangé ; `tests/reference_scores.json` inchangé.
-- Critère de sortie : tests verts ; J-1 et J-7 scorés à tous les niveaux ; temps de génération et
+    - **Test obligatoire du padding de Toto-2.0** : un contexte de 336 complété à gauche jusqu'à 352 avec `target_mask=False`
+      donne une sortie valide, et les positions masquées n'influencent pas la prévision (test sous l'extra `[tsfm]`,
+      `importorskip`).
+    - **Chargement de Chronos-2 et Chronos-3-tiny** avec une seule version épinglée de `chronos-forecasting` (3.0.0) :
+      vérifié sur le paquet en C0 (les deux pipelines sont exportés par `chronos` 3.0.0 et `BaseChronosPipeline` aiguille
+      selon `chronos_pipeline_class` de la config) ; installation réelle et chargement à tester en C1, avec la mesure de coût.
+    - **Choix d'implémentation du squelette : torch pur ou HuggingFace Transformers** (`PreTrainedModel` / config). Proposition
+      à argumenter dans la spec (voir §6 C1, « Proposition d'implémentation ») et à valider par l'utilisateur.
+    - Contraintes : numpy et pandas seulement pour le socle (les tests de padding, de chargement et les mesures de coût de B
+      utilisent l'extra `[tsfm]`) ; smoke run < 30 s inchangé ; `tests/reference_scores.json` inchangé.
+- Proposition d'implémentation du squelette (à valider dans `/spec` C1) : **torch pur** (`nn.Module`), avec une config
+  en dataclass sérialisée en JSON et des poids en safetensors ; publication éventuelle sur le hub par un mixin léger de
+  `huggingface_hub` (par ex. `PyTorchModelHubMixin`, **API à vérifier** en `/spec`), sans `transformers` dans le cœur.
+  Arguments :
+  - contrôle direct des masques (axe (a), attention de groupe) et du décompte des paramètres et FLOPs, sans les
+    conventions de `PreTrainedModel` (`attention_mask`, cache, génération) ;
+  - lancement simple sur Jean Zay (DDP / `torchrun`) ;
+  - pas de couplage avec `transformers` 5, récent et déjà épinglé par `chronos-forecasting` pour B.
+
+  Contrepartie : pas d'`AutoModel` ni de `Trainer`. Un adaptateur `PreTrainedModel` fin pourra être ajouté plus tard autour
+  du cœur, sans le modifier, si la publication l'exige.
+- Critère de sortie : tests verts ; test de padding de Toto vert ; Chronos-2 et Chronos-3 chargés avec une seule version ;
+  J-1 et J-7 scorés à tous les niveaux ; temps de génération et
   d'évaluation mesurés, ainsi que **coût d'inférence de B** (1 modèle léger et 1 lourd, sur quelques origines) et
   **coût d'une couche d'attention de groupe** (31 séries par sous-arbre) ; si A est impraticable au vu de ces mesures,
   `/programme réviser` ; si le coût de B dépasse le budget, appliquer l'ordre de coupe B **avant** de toucher aux ablations.
@@ -264,8 +290,16 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
     - Effet minimal détectable sur val-B par test A/A (5 seeds supplémentaires de la référence, fonction C1).
     - Test de non-fuite : une perturbation des données postérieures à l'origine ne change pas la prévision.
   - `/spec` (benchmark B) :
-    - Zero-shot : liste confirmée en C0. Chronos-2, TimesFM-3 et Toto-2.0 en mode univarié et groupé (sous-arbre de
-      poste) ; Toto-2.0 en 4m, 22m et 313m ; TTM-r2 (sortie ponctuelle : MASE et NRMSE seulement, à signaler).
+    - Zero-shot : liste confirmée en C0 (§4). Chronos-2, Chronos-3-tiny, TimesFM-3 et Toto-2.0 en mode univarié et groupé
+      (sous-arbre de poste) ; Toto-2.0 en 4m, 22m et 313m ; TiRex en univarié si son coût le permet.
+    - **Réglages à déclarer, avec leur raison, pour chaque écart aux valeurs par défaut** (`notes/tsfm-fiches-modeles-B.md`) :
+      TimesFM-3 `use_symmetric_averaging=False` (valeur du README ; le défaut double le coût), `make_positive=True`
+      (défaut, déclaré) ; Toto contexte complété à 352 avec masque (convention testée en C1) ; TiRex déroulé par défaut
+      (2 passes pour 48 pas) ; Chronos-2 groupé par `group_ids` de sous-arbre, jamais `cross_learning=True` (qui fusionne
+      tout le batch) ; **Chronos-3 : `cross_learning=False` en mode univarié** (le défaut est `True`, et la prévision
+      dépend alors des autres séries du batch et de `batch_size`), groupé par sous-arbre ; ses autres défauts
+      (`symmetric_averaging`, `context_upsampling`, `clip_nonnegative`, `snap_integers`, `trend_differencing`) fixés et
+      déclarés ; mode texte non utilisé ; `chronos-forecasting` épinglé en 3.0.0.
     - En domaine : squelette de référence et LightGBM à lags (objectif quantile, 3 configurations réglées sur val-A).
     - Mêmes origines pour tous ; quantiles extraits de façon uniforme (interpolation documentée si la grille native
       diffère ; quantiles empiriques pour les échantillons) ; seeds selon le §4.
@@ -351,7 +385,10 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
   budget après C5. **Maximum ≈ 9,9 h** hors repli MDE : aucune marge. Si les coûts de B mesurés en C1 dépassent
   l'estimation, **B est réduit d'abord** selon l'ordre de coupe du §4, avant toute ablation ; au-delà, je vous demande votre
   accord pour dépasser 10 h, **avant** C2. Chaque lot est soumis avec une estimation mesurée sur un run.
-- **Points ouverts explicites** : contrôle ×4 (≈ 8 M) sur Jean Zay (P1) ; **robustesse de l'axe (a) à la taille de patch (P = 8)**, non retenue (décision C0 : budget ≈ 9,9 h au maximum, axe le moins prioritaire, effet attendu modeste) ; biais d'attention parent/enfant et autres cadences d'attention de groupe (limites de design, C0) ; horizon d'une semaine ; saisons hors chauffe ;
+- **Effet de la liste B de C0 sur le budget (v3.5)** : retrait de Moirai 2.0 et de TTM-r2, ajout de Chronos-3-tiny (≈ 25 M,
+  deux modes, val-B et test). Effet net **non estimé** : aucun coût CPU officiel n'est publié. Il sera mesuré en C1, puis
+  l'estimation de B en C2 et C5 sera révisée. Chronos-3-tiny est dans l'ordre de coupe, après Toto-313m groupé.
+- **Points ouverts explicites** : contrôle ×4 (≈ 8 M) sur Jean Zay (P1) ; **TiRex-2** (multivarié, non ajouté à B) ; **TTM** (avec le jumeau MLP-Mixer, hors programme) ; **robustesse de l'axe (a) à la taille de patch (P = 8)**, non retenue (décision C0 : budget ≈ 9,9 h au maximum, axe le moins prioritaire, effet attendu modeste) ; biais d'attention parent/enfant et autres cadences d'attention de groupe (limites de design, C0) ; horizon d'une semaine ; saisons hors chauffe ;
   réconciliation probabiliste ; données réelles (EXPESIGNO, BuildingElectricity, avec TSFMAudit).
 - **Risques**
   - R1 — Runs plus longs que 5 min : réduire le budget de tokens **pour tous les bras** et le déclarer (le ratio
@@ -398,6 +435,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 | v3.2 | 2026-12-14 | C0 décision (1) : axe (a) = masque, réf. bidirectionnelle, une passe ; E9 reformulé (effet du masque à objectif et supervision fixés) ; erreur par pas d'horizon ajoutée aux métriques ; taille de patch ajoutée aux décisions de C0 | Résultat de C0 1/4 ; décisions de l'utilisateur, sans relecture | **oui** (2026-12-14) |
 | v3.3 | 2026-12-15 | C0 décisions (3) et (6) : P = 16 ; designs d'attention de groupe et de tête multi-niveaux ; P = 8, biais parent/enfant et cadences en points ouverts ; E9 « à P = 16 » ; E6b : MinT heuristique et estimation ; proposition d'estimation MinT au §4 | Décisions de l'utilisateur, sans relecture ; estimation MinT en attente de validation | **oui** (2026-12-15) |
 | v3.4 | 2026-12-15 | Estimation MinT validée (normalisation par pas, sensibilités λ sur 31 vecteurs et WLS diagonale, robustesse de E6b) ; éléments de la cartographie et règle de reproductibilité torch ajoutés aux inputs de C1 | Décisions de l'utilisateur, sans relecture ; sous réserve de la vérification de l'estimateur | **oui** (2026-12-15) |
+| v3.5 | 2026-12-15 | Clôture de C0 : liste B (Moirai 2.0 et TTM-r2 retirés, Chronos-3-tiny ajouté et placé dans l'ordre de coupe après Toto-313m) ; licences ; précisions MinT (pas de centrage, s1 = médiane des λ_h, plancher journalisé, extension maison) ; réglages B à déclarer en C2 ; test de padding Toto, chargement Chronos et choix torch pur / Transformers dans les inputs de C1 ; TiRex-2 et TTM en points ouverts | Décisions de l'utilisateur, sans relecture | **oui** (2026-12-15) |
 
 ## Annexe A — Demande d'origine
 

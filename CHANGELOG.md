@@ -10,6 +10,36 @@ Une entrée par spec ou expérience, la plus récente en haut. Gabarit :
 - Limites connues / questions ouvertes : ...
 ```
 
+## 2026-12-15 — Programme tsfm-tiny-archi, cycle C0 : cartographie (plan : programmes/tsfm-tiny-archi/plan.md, v3.5)
+- Fait : 4 commandes `/research` et 3 lectures complémentaires, sans aucun calcul. Notes : `notes/tsfm-masque-decodage.md`,
+  `notes/tsfm-groupe-hierarchique.md`, `notes/tsfm-fiches-modeles-B.md`, `notes/mint-shrink-estimateur.md`,
+  `notes/toyforecast-cartographie.md`. E1 (niveau L) rempli élément par élément.
+- Décisions de l'utilisateur :
+  - axe (a) = masque causal vs bidirectionnel, référence bidirectionnelle, décodage en une passe, P = 16. E9 porte sur
+    l'effet du masque à objectif et supervision fixés, jamais sur encoder-only vs decoder-only ;
+  - attention de groupe selon le design de Chronos-2 ; plongement de niveau ;
+  - estimation MinT : résidus de val-A normalisés par pas, 48 pas regroupés, pas de centrage, sensibilités λ sur
+    31 vecteurs et WLS diagonale ;
+  - liste B : Moirai 2.0 et TTM-r2 retirés, Chronos-3-tiny ajouté.
+- Résultat clé (niveau L) :
+  - aucune ablation publiée ne fait varier seul le masque, ni ne compare un modèle partagé à un modèle par niveau à
+    budget égal : E6 et E9 apporteront une information nouvelle ;
+  - le décodage en une passe est soutenu par des ablations partielles, avec un gain surtout aux horizons longs ;
+  - la seule ablation à un facteur sur l'attention entre séries est celle de Toto 1.0 (+1,6 % de NLL sans elle) ;
+  - la réconciliation a posteriori aide peu un modèle global (HierE2E, Sprangers).
+- Échecs et impasses :
+  - texte du JASA 2019 (MinT) inaccessible (403) : l'estimateur est vérifié sur le code hts, fabletools et Nixtla et sur
+    la reformulation de 2021 ;
+  - Moirai 2.0 n'est pas installable sous Python 3.13 (`torch<2.5`, `numpy~=1.26`) ;
+  - TTM-r2 n'a pas de contexte 336 et ne produit pas de quantiles en zero-shot ;
+  - une contradiction entre deux lectures de Moirai 1.0 (Table 7) a été levée : la ligne à 0,904 remplace l'encodage
+    d'identité de variable, elle ne supprime pas l'attention entre séries.
+- Limites connues / questions ouvertes :
+  - aucun paquet de B installé, aucun coût CPU mesuré (à faire en C1) ;
+  - licence TimesFM-3 non commerciale : poids jamais versionnés ni publiés ;
+  - Chronos-3 active `cross_learning=True` par défaut : réglage à fixer en C2 ;
+  - points ouverts : contrôle ×4 sur Jean Zay, robustesse à P = 8, TiRex-2, TTM avec le jumeau MLP-Mixer.
+
 ## 2026-12-13 — Chef de projet `/programme` et niveaux de preuve (branche feat/chef-de-projet)
 - Fait : skill `/programme` (modes nouveau / continuer / statut / réviser) qui interprète une demande en texte libre,
   la soumet à un examen méthodologique, complète les inputs (`checklist-inputs.md`), découpe en cycles avec
