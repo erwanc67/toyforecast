@@ -191,6 +191,10 @@ mécanisme interne ni sur d'autres modèles.
   la recommandation de socle, le tableau des réglages d'inférence par modèle, la liste numérotée des questions (dont la
   source Liander avec tous les candidats) et des hypothèses H1 à H7 ; chaque fait est sourcé ou marqué « à vérifier » ; l'utilisateur valide au Gate 0.
 - Résultat :
+  - [ ] /research 1/5 (fiches modèles : 3 sous-agents doc-libs) et 2/5 (fiches datasets : litterature), lancés le
+    2026-12-16 ; interrompus par la limite d'usage de l'API (HTTP 429), puis repris après sa levée (20 h UTC). En cours.
+  - [ ] /research 4/5 (socle et implémentations statistiques) et 5/5 (littérature) : lancés le 2026-12-16. En cours.
+  - [ ] /research 3/5 (contamination) : après 1/5 et 2/5.
 
 ### C1 — Création du dépôt `tsfm-energy-bench`
 - Décision attendue : dépôt prêt à recevoir les specs (configuration `.claude/` adaptée, squelette du paquet).
