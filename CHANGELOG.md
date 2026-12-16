@@ -18,8 +18,17 @@ Une entrée par spec ou expérience, la plus récente en haut. Gabarit :
   - proposition v4 rédigée (cycles C1' à C5', catégories D et V), relue deux fois par reviewer-programme (0/100,
     puis 6/100) ; points du tour 2 corrigés sans 3e relecture (maximum atteint). **Validée le 2026-12-16** avec
     modifications (DR réaliste, schéma indépendant du stockage, licence provisoire) et reportée dans `plan.md`.
-  - T1 v2 réimplémenté de zéro (non commité) : 65 tests passent, 2 échouent (H10 (a), seeds 0 et 1).
+  - T1 v2 réimplémenté de zéro : d'abord 65 tests verts et 2 rouges (ancien H10 (a), seeds 0 et 1) ; après la
+    décision de l'utilisateur (H3ter : parts réalistes, plancher d'éclairage 0,10/0,15, base des prises tertiaires
+    0,45 ; H10 (a) révisé après observation, paires d'usages frères), 68 tests verts sans ajustement de paramètre
+    (commit WIP 821dfe5, non relu). H10 (a) révisé à 0,000 et (c) à 1,000 sur les seeds 0 et 1 ; éclairage ≈ 12 %
+    (résidentiel) et 17-18 % (tertiaire) du bâtiment. Diagnostic enfant/parent : prises d'été > 0,95 sur 32 % et 43 %
+    des bâtiments (alerte T11 à juger) ;
+  - relecture de conformité de T1, tour 1 : 50/100, un point majeur (tests de propriétés insensibles à la
+    température moyenne et à la base des prises tertiaires), corrections en cours.
 - Échecs et impasses :
+  - Proposition « plancher d'éclairage 0,7, base des prises 1,0 » refusée par l'utilisateur : elle fait passer H10
+    en aplatissant les profils (CV à 0,903). À ne pas retenter.
   - T1 v2 : avec les formes de H3 normalisées et des parts Dirichlet(2,2,2), l'éclairage domine la variance du
     bâtiment (corr. éclairage/bâtiment > 0,95 sur 43 à 67 % des bâtiments), et les prises tertiaires dominent en
     été (14 à 17 %). Les décalages, rampes et bruits de H3bis et H7bis ne suffisent pas. Piste testée hors dépôt :
