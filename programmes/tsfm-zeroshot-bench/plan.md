@@ -1,6 +1,6 @@
 # Programme : Benchmark zero-shot des modèles de fondation (TSFM) pour la prévision énergétique locale
 
-- Slug : `tsfm-zeroshot-bench` · Statut : brouillon (v2, compléments H1, H2, H7 et météo)
+- Slug : `tsfm-zeroshot-bench` · Statut : brouillon (v2.1, après vérification ciblée tour 2)
 - Créé le : 2026-12-15 · Dernière mise à jour : 2026-12-16
 - Demande d'origine : annexe A (mission, recopiée telle quelle) ; annexe B (corrections et réponses de l'utilisateur,
   2e message) ; annexe C (proposition de configuration `.claude/` du nouveau dépôt, à valider) ; annexe D (sources de
@@ -81,22 +81,22 @@ Réutilisés par `/spec` : ne pas reposer ces questions.
 | Origines | Rolling origin, stride 24 h, sur une période de test fixée par dataset ; holdout saisonnier (au moins hiver / été / mi-saison) en plus du split temporel simple ; aucune donnée de la période de test dans un contexte avant son origine | utilisateur (§5) |
 | Splits des baselines entraînées | Train puis val strictement avant tous les blocs de test ; holdout saisonnier dans la période de test | M4 |
 | Agrégation spatiale | Série individuelle et agrégats (somme de N séries, plusieurs N) quand le dataset s'y prête | utilisateur (§5) |
-| Régimes de covariables | 0 univarié (tous) ; 1 calendaires ; 2 météo observée sur l'horizon = **oracle déclaré** (dérogation explicite à la règle « aucune fuite », borne supérieure ; exclu des affirmations « domine » et Pareto, proposé Q-G0-3) et NWP réellement émise avant l'origine : pour EXPESIGNO (Grenoble), ECMWF run 00z de J−1, échéances 24–47, pour une origine à J 00:00 locale (couvre J 00–23 UTC ; décalage de 1 à 2 h en bord de journée **déclaré**) ; 3 DR (EXPESIGNO), covariable future connue **seulement si l'alerte a été émise avant l'origine** : alertes émises à J−1 19:00–19:30, donc utilisables pour une origine ≥ J−1 19:30 (en particulier J 00:00 locale), oracle pour une origine antérieure (H7 levé). Groupe Contrôle (aucune alerte reçue) = **test placebo** de la covariable DR. Régimes 1–3 seulement pour les modèles qui les supportent nativement ; encodage commun autant que l'API le permet, écarts documentés | utilisateur (§5) |
+| Régimes de covariables | 0 univarié (tous) ; 1 calendaires ; 2 météo observée sur l'horizon = **oracle déclaré** (dérogation explicite à la règle « aucune fuite », borne supérieure ; exclu des affirmations « domine » et Pareto, proposé Q-G0-3) et NWP réellement émise avant l'origine : pour EXPESIGNO (Grenoble), ECMWF run 00z de J−1, échéances 24–47, pour une origine à J 00:00 locale (couvre J 00–23 UTC ; décalage de 1 à 2 h en bord de journée **déclaré** ; défaut proposé : premières heures de l'horizon sans NWP = valeurs masquées, ou échéances 22–23 si MARS les fournit ; conversion heure locale ↔ UTC testée sur les jours de changement d'heure) ; 3 DR (EXPESIGNO), covariable future connue **seulement si l'alerte a été émise avant l'origine** : alertes émises à J−1 19:00–19:30, donc utilisables pour une origine ≥ J−1 19:30 (en particulier J 00:00 locale), oracle pour une origine antérieure (H7 levé). Groupe Contrôle (aucune alerte reçue) = **test placebo** de la covariable DR. Régimes 1–3 seulement pour les modèles qui les supportent nativement ; encodage commun autant que l'API le permet, écarts documentés | utilisateur (§5) |
 | Prévision ponctuelle | Quantile 0,5 pour tous ; moyenne des échantillons en sensibilité | M10 |
 | Quantiles communs | 0,1 … 0,9 | utilisateur (§5) |
-| Réglages d'inférence | Tableau par modèle, figé au Gate 0 (C2 pour Chronos-2), déclaré et écrit dans les métadonnées Parquet. Points déjà connus (`notes/tsfm-fiches-modeles-B.md`) : Chronos-2/3 **`cross_learning=False`** en régime univarié (Chronos-3 l'active par défaut ; Chronos-2 fusionne tout le batch sinon) ; TimesFM-3 `use_symmetric_averaging`, `make_positive` ; padding Toto au multiple de 32 (test) ; rollout TiRex ; nombre d'échantillons des modèles génératifs (Chronos-1, Sundial, Lag-Llama, Moirai 1.1) | relecture, dépôt |
+| Réglages d'inférence | Tableau par modèle, figé au Gate 0 (C2 pour Chronos-2), déclaré et écrit dans les métadonnées Parquet. Points déjà connus (`notes/tsfm-fiches-modeles-B.md`) : Chronos-2/3 **`cross_learning=False`** en régime univarié (Chronos-3 l'active par défaut ; Chronos-2 fusionne tout le batch sinon) ; TimesFM-3 `use_symmetric_averaging`, `make_positive` (**False sur les tâches de charge nette**, qui peuvent être négatives) ; padding Toto au multiple de 32 (test) ; rollout TiRex ; nombre d'échantillons des modèles génératifs (Chronos-1, Sundial, Lag-Llama, Moirai 1.1) | relecture, dépôt |
 | Graines | 3 au minimum pour les modèles à échantillonnage et pour les baselines entraînées (LightGBM, PatchTST) ; une exécution pour un modèle déterministe, justifiée par écrit | methodo.md, relecture |
 | Métriques ponctuelles | MAE, RMSE, NRMSE (défaut : RMSE / moyenne de la cible sur la fenêtre de test ; plus NRMSE / étendue), MASE, toutes en espace original | utilisateur (§5) ; **définition du NRMSE à valider au Gate 0** (H5) |
 | Métriques probabilistes | CRPS ou WQL sur quantiles communs, pinball par quantile, couverture et largeur des intervalles 80 % et 90 % | utilisateur (§5) |
 | Métriques énergie locale | Erreur d'amplitude et d'horaire du pic journalier ; EXPESIGNO : métriques restreintes aux fenêtres DR | utilisateur (§5) |
-| Métrique pivot | Skill score relatif au **seasonal naive journalier** ; hebdomadaire rapporté | utilisateur (réponse 5), M7 |
+| Métrique pivot | Skill score relatif au **seasonal naive journalier** (erreur de base et naïf probabiliste : Q-G0-1) ; hebdomadaire rapporté | utilisateur (réponse 5), M7 |
 | Cible PV | Consommation quand elle est séparée de l'injection ; charge nette = tâche distincte | utilisateur (réponse 5) |
 | Agrégation entre séries | Distribution complète (médiane, IQR) | utilisateur (§5) |
 | Agrégation entre tâches | Moyenne géométrique des erreurs relatives au seasonal naive journalier ; rangs moyens | utilisateur (§5) |
 | Statistiques | IC bootstrap hiérarchique (séries dans dataset ; origines en sensibilité) ; tâches à une ou quelques séries (agrégats) : bootstrap par blocs d'origines ; DM-HLN par paires sur les tâches clés, appliqué à la perte moyenne entre séries par origine, correction de Holm (tâches clés et famille de Holm : **proposition à valider, Q-G0-2**) ; Friedman + Nemenyi, blocs = datasets (ou dataset × horizon), N et faible puissance déclarés ; résultats par dataset toujours rapportés ; plusieurs graines pour les modèles à échantillonnage | M5, utilisateur |
-| **Critère « domine »** | M domine M' sur une tâche si : IC 95 % bootstrap de la différence de skill exclut 0 **et** DM-HLN corrigé Holm p < 0,05 **et** écart ≥ 2 points de skill | utilisateur (réponse 4) |
+| **Critère « domine »** | Affirmé seulement sur les tâches clés (où le DM est calculé) ; ailleurs, différence de skill et IC rapportés sans le mot « domine ». M domine M' sur une tâche clé si : IC 95 % bootstrap de la différence de skill exclut 0 **et** DM-HLN corrigé Holm p < 0,05 **et** écart ≥ 2 points de skill | utilisateur (réponse 4) |
 | Coût | Paramètres, mémoire maximale, latence par prévision (CPU et GPU), heures GPU | utilisateur (§5) |
-| Équité des instants | Jamais de mélange d'ensembles d'instants dans E4 ou E5. Datasets d'un an : **proposition à valider (Q-G0-4)** : baselines entraînées absentes des cellules holdout saisonnier, documentées comme cellules absentes | relecture, M4 |
+| Équité des instants | Jamais de mélange d'ensembles d'instants dans E4 ou E5. Classement global (Friedman, moyenne géométrique) sur des blocs complets : les modèles absents de certaines cellules (baselines entraînées) en sortent et sont classés à part sur le sous-ensemble commun. Datasets d'un an : **proposition à valider (Q-G0-4)** : baselines entraînées absentes des cellules holdout saisonnier, documentées comme cellules absentes | relecture, M4 |
 | Baselines | Seasonal naive jour et semaine, climatologie / profil moyen, ETS et AutoARIMA (statsforecast), LightGBM (calendaire + lags), un modèle profond from scratch (PatchTST ou équivalent) | utilisateur (§3) |
 | Roster | Noyau : Chronos-1, Chronos-Bolt, Chronos-2, Chronos-3 (5 tailles) ; TimesFM-2.0, 2.5, 3 (1.0 si coût faible) ; Toto 1.0, Toto 2.0 (toutes tailles). Diversité à confirmer en C0 : Moirai 1.1 / 2.0, TiRex, Sundial, TabPFN-TS, Kairos, TTM. Optionnels : MOMENT, Lag-Llama, FlowState, TS-ICL (EDF), Timestral (Mistral) **seulement si les poids sont accessibles**, sans contournement | utilisateur (§3) |
 | Axe taille | Toutes les tailles de Chronos-3 et Toto 2.0 au minimum | utilisateur (§3) |
@@ -145,12 +145,12 @@ mécanisme interne ni sur d'autres modèles.
 | E7a | « Fournir à M les covariables calendaires change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
 | E7b | « Fournir à M la météo observée sur l'horizon (oracle, non disponible en opération) change son erreur de X % [IC] sur T ; fournir la NWP émise avant l'origine la change de Y % [IC]. » | B-intra | C4, C5 | à faire | — |
 | E7c | « Pour les foyers du groupe Engagement, fournir à M les alertes DR émises avant l'origine (origine J 00:00 locale) change son erreur, sur les fenêtres DR de T, de X % [IC] (n événements). » Exploratoire si n est trop faible (compté en C0 sur 27 alertes). Conditionné à l'accord GAEL (H2). | B-intra | C4, C5 | à faire | — |
-| E7c-placebo | « Pour les foyers du groupe Contrôle (aucune alerte reçue), fournir les mêmes dates d'alerte ne change pas l'erreur de M » : critère fixé à l'avance = IC 95 % de l'effet qui contient 0, et effet Engagement − Contrôle [IC] rapporté. Un effet placebo non nul signale que la covariable capte autre chose que la réaction à l'alerte (jours PP1/PP2 de RTE, liés à la météo et au réseau). | B-intra | C4, C5 | à faire | — |
+| E7c-placebo | Critère **principal** fixé à l'avance : l'effet de la covariable DR chez Engagement moins le même effet chez Contrôle, IC 95 % qui exclut 0. Critère **placebo** : équivalence de l'effet chez Contrôle à 0 dans une marge δ fixée au Gate 0 (IC 90 % inclus dans ±δ, TOST) ; « non concluant » si l'IC du placebo est plus large que l'effet observé chez Engagement. Formulation : « un effet placebo non nul indique que le gain lié à la covariable DR chez M n'est pas propre au groupe Engagement » ; l'interprétation « réaction à l'alerte » suppose une affectation aléatoire des groupes (question à l'utilisateur). | B-intra | C4, C5 | à faire | — |
 | E8 | « Fournir à M un contexte multivarié (groupe de séries) change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
 | E9 | « Regroupés par famille d'architecture, les systèmes se classent ainsi … » (descriptif ; nombre de systèmes par famille donné ; aucun test entre familles ; aucune conclusion au niveau « famille »). | B | C5 | à faire | — |
 | E10 | « Le classement probabiliste (CRPS/WQL) concorde / diverge du classement ponctuel » : tau de Kendall [IC bootstrap], critère fixé au Gate 0 ; calibration (couverture 80 % et 90 %). | B | C5 | à faire | — |
 | E11 | « M est sur le front de Pareto erreur / coût pour … » | B | C5 | à faire | — |
-| E12 | « Pour M sur D (public avant la date de coupure de M), la différence de skill (après − avant la coupure), nette de la même différence pour les baselines et les modèles “non vu” sur les mêmes origines (différence de différences), vaut X [IC 95 %]. Une valeur positive est compatible avec un risque de contamination ; une valeur nulle ne l'exclut pas. » Critère fixé à l'avance : IC qui exclut 0. Datasets publiés après la sortie de M exclus (ne peuvent pas avoir été vus). | B | C4, C5 | à faire | — |
+| E12 | « Pour M sur D (public avant la date de coupure de M), la différence de skill (après − avant la coupure), nette de la même différence pour les baselines et les modèles “non vu” sur les mêmes origines (différence de différences), vaut X [IC 95 %]. Une valeur positive est compatible avec un risque de contamination ; une valeur nulle ne l'exclut pas. » Critère fixé à l'avance : IC qui exclut 0. Éligibilité **par segment** : la partie de D antérieure à la coupure de M était publique avant cette coupure, et les origines « après » proviennent de données publiées après (datasets publiés par versions ou en flux). Groupe de comparaison fixé au Gate 0 (défaut : seasonal naive et modèles « non vu » sur les mêmes origines) ; hypothèse de tendances parallèles déclarée ; écart date de coupure / date de sortie de M rapporté. Datasets publiés en une fois après la sortie de M exclus (ne peuvent pas avoir été vus). **Si aucun couple n'est éligible : E12 « non statuable », écrit tel quel.** | B | C4, C5 | à faire | — |
 
 ## 6. Cycles
 
@@ -175,7 +175,7 @@ mécanisme interne ni sur d'autres modèles.
   7. levée de H1 à H7 si possible ;
   8. métriques de base du skill pivot (ponctuel et probabiliste) et naïf probabiliste de référence (Q-G0-1) ;
   9. tâches clés du DM-HLN et famille de Holm (Q-G0-2) ; critère de concordance de E10 ;
-  10. période de test et blocs saisonniers de chaque dataset ; N de l'agrégat du niveau 1 ; nombre d'événements DR dans la période de test ;
+  10. période de test et blocs saisonniers de chaque dataset ; N de l'agrégat du niveau 1 ; nombre d'alertes DR dans la période de test et **n minimal** pour que E7c ne soit pas exploratoire ; marge δ du placebo ; groupe de comparaison de E12 ;
   11. nombre d'échantillons par modèle génératif ;
   12. validation de l'annexe C et stockage des prévisions (H6), prérequis de C1.
 - Inputs pré-rédigés (la note `notes/tsfm-fiches-modeles-B.md` du 2026-12-15 est réutilisée et mise à jour, pas refaite) :
@@ -214,7 +214,7 @@ mécanisme interne ni sur d'autres modèles.
       une figure ou un rapport partageable ;
     - adaptateur EXPESIGNO : heure locale sans fuseau (convention fin d'intervalle à vérifier), jours de changement d'heure
       à 46 et 48 pas, sentinelle 2^21 − 1 → NaN, colonne vide, trous de l'index, 8 foyers exclus par le working paper
-      (non marqués dans le fichier) : règles explicites et testées, sur les données synthétiques qui reproduisent ces cas ;
+      (non marqués dans le fichier ; source de la liste à fournir par l'utilisateur) : règles explicites et testées, sur les données synthétiques qui reproduisent ces cas ;
     - adaptateurs de données OPSD et EXPESIGNO conformes au schéma canonique, avec règles documentées et testées pour trous, changements d'heure, doublons, valeurs négatives, aberrations ; aucune imputation silencieuse ; taux de manquants par série ;
     - baselines seasonal naive journalier et hebdomadaire au minimum ;
     - toutes les métriques du §4 et les statistiques (bootstrap hiérarchique, DM-HLN + Holm, Friedman/Nemenyi même si N est trop petit, signalé) ;
@@ -229,7 +229,7 @@ mécanisme interne ni sur d'autres modèles.
     comme un **ordre de grandeur** (extrapolée de mesures CPU), révisée au Gate 2 sur un job GPU réel ; coût CPU des
     baselines entraînées (AutoARIMA, PatchTST, LightGBM × 9 quantiles).
 - Critère de sortie : tests verts ; métriques et tests statistiques produits ; E3 rapporté (chiffré ou indicatif) ; budget
-  GPU estimé et soumis. Si E3 est chiffré et hors ±1 point : arrêt et présentation de l'écart (mission §5).
+  GPU estimé et soumis. L'écart de E3 à 75,6 % est présenté au Gate 1 avec ses causes candidates, sans critère d'arrêt (M3, H1).
 - Résultat :
 
 ### C3 — Phase 2a : tous les adaptateurs sur la mini-tâche
@@ -280,7 +280,7 @@ mécanisme interne ni sur d'autres modèles.
   - R6 — Contamination non documentée (cases « inconnu » nombreuses) : rapportée telle quelle ; E12 limité aux datasets
     publics avant la date de coupure et dont la période la chevauche ; dérive temporelle (COVID 2020, parc PV) contrôlée
     par la différence de différences.
-  - R9 — Puissance du volet DR (28 événements sur 2019–2021, une partie seulement en test) : compté en C0 ; E7c
+  - R9 — Puissance du volet DR (27 alertes sur 2019–2021, une partie seulement en test) : compté en C0 ; E7c
     exploratoire si trop faible.
   - R7 — Évolution des modèles pendant le programme (nouvelles versions) : versions figées au Gate 0 ; tout ajout passe
     par une révision du plan.
@@ -293,7 +293,13 @@ mécanisme interne ni sur d'autres modèles.
   bootstrap par blocs pour les agrégats ; graines ; budget GPU en ordre de grandeur et job court lancé par
   l'utilisateur ; C3 en quatre lots ; règle TTM ; E9 et E10 ; puissance DR ; coût CPU des baselines ; niveau 2 figé au
   Gate 2 ; R4 retiré du plan et soumis à l'utilisateur ; H6, H7 et décisions 8 à 12 du Gate 0 ajoutées. Points
-  restants : questions Q-G0-1 à Q-G0-8 (§8 bis). Pas de 2e tour lancé (aucun bloquant).
+  restants : questions Q-G0-1 à Q-G0-8 (§8 bis). Tour 2 lancé.
+- reviewer-programme, tour 2 (vérification ciblée des 6 majeurs, v2) : score 47/100, verdict À REVOIR. Majeurs 1, 2,
+  3, 4, 6 corrigés ; 5 (E12) partiellement ; nouveau majeur : critère du placebo DR qui passait de lui-même à faible
+  puissance. Traitement en v2.1 : E12 éligibilité par segment, groupe de comparaison, tendances parallèles, « non
+  statuable » ; placebo en critère principal Engagement − Contrôle + équivalence δ ; « domine » réservé aux tâches clés ;
+  classement global sur blocs complets ; arrêt OPSD retiré de C2 ; NWP premières heures ; `make_positive` ; 27 alertes ;
+  n minimal et δ au Gate 0. Maximum de 2 tours atteint : les questions restantes vont à l'utilisateur.
 
 ## 8 bis. Questions ouvertes issues de la relecture (défauts proposés)
 - Q-G0-1 : skill pivot ponctuel sur la **MAE** ; skill probabiliste sur le **CRPS/WQL** relatif à un naïf probabiliste =
@@ -316,6 +322,7 @@ mécanisme interne ni sur d'autres modèles.
 |---|---|---|---|---|
 | v0 | 2026-12-15 | Brouillon initial | — | non |
 | v1 | 2026-12-15 | Corrections issues de la relecture tour 1 (voir §8) ; questions Q-G0-1 à Q-G0-8 | Relecture | non |
+| v2.1 | 2026-12-16 | Corrections de la vérification ciblée tour 2 (voir §8) | Relecture | non |
 | v2 | 2026-12-16 | H1 (protocole OPSD reconstruit déclaré), H2 (dépôt `tsfm-energy-data`, accord GAEL, EXPESIGNO synthétique), H7 levé (chronologie des alertes, origine J 00:00), placebo groupe Contrôle (E7c-placebo), alignement NWP ECMWF ; annexe D | Compléments de l'utilisateur | non |
 
 ## Annexe A — Demande d'origine (recopiée telle quelle)
@@ -551,5 +558,5 @@ mécanisme interne ni sur d'autres modèles.
   (J−1 19:00–19:30), déclenchement des alertes orange sur les jours PP1/PP2 de RTE, périodes sans alerte, météo ECMWF.
 - Écarts avec la mission, à garder en tête : 27 alertes (et non 28) ; 174 colonnes de foyers dont une vide, 165 foyers
   retenus par le working paper (et non 175).
-- Météo EXPESIGNO : prévisions ECMWF (MARS, run 00z, échéances 24–47, Grenoble), hors du dépôt de données ; emplacement à
-  préciser avant C3 lot (d).
+- Météo EXPESIGNO : prévisions ECMWF (MARS, run 00z, échéances 24–47, Grenoble), hors du dépôt de données ; emplacement,
+  licence et existence d'une météo observée à préciser **au Gate 1**.
