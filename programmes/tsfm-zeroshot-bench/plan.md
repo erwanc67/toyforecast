@@ -1,6 +1,6 @@
 # Programme : Benchmark zero-shot des modèles de fondation (TSFM) pour la prévision énergétique locale
 
-- Slug : `tsfm-zeroshot-bench` · Statut : brouillon (v2.1, après vérification ciblée tour 2)
+- Slug : `tsfm-zeroshot-bench` · Statut : **validé** (v2.1, 2026-12-16) — en cours : C0
 - Créé le : 2026-12-15 · Dernière mise à jour : 2026-12-16
 - Demande d'origine : annexe A (mission, recopiée telle quelle) ; annexe B (corrections et réponses de l'utilisateur,
   2e message) ; annexe C (proposition de configuration `.claude/` du nouveau dépôt, à valider) ; annexe D (sources de
@@ -120,12 +120,15 @@ Réutilisés par `/spec` : ne pas reposer ces questions.
 
 | # | Point | Défaut appliqué | Conséquence si non levé |
 |---|---|---|---|
-| H1 | Protocole OPSD d'origine | **Levé en partie** : protocole reconstruit `refs/opsd_checkpoint_v0.md` déclaré (6 foyers résidentiels, horaire, 80/20 par foyer, origines 00:00 Europe/Berlin, NRMSE poolé par foyer / moyenne, médiane sur 6 foyers, `cross_learning=False`). Reste ouvert : **cible du contrôle `grid_import` (charge nette d'autoconsommation pour les foyers PV) ou consommation** — défaut `grid_import` | Contrôle indicatif (M3) ; l'écart à 75,6 % est présenté avec ses causes candidates (protocole §7) |
+| H1 | Protocole OPSD d'origine | **Levé** (cible du contrôle = `grid_import`, décision du 2026-12-16 ; benchmark principal : T-ctrl `grid_import` et T-cons en tâches séparées, fragilité du bootstrap sur 3 à 6 séries déclarée) : protocole reconstruit `refs/opsd_checkpoint_v0.md` déclaré (6 foyers résidentiels, horaire, 80/20 par foyer, origines 00:00 Europe/Berlin, NRMSE poolé par foyer / moyenne, médiane sur 6 foyers, `cross_learning=False`). Reste ouvert : **cible du contrôle `grid_import` (charge nette d'autoconsommation pour les foyers PV) ou consommation** — défaut `grid_import` | Contrôle indicatif (M3) ; l'écart à 75,6 % est présenté avec ses causes candidates (protocole §7) |
 | H2 | Accès aux données | OPSD : dépôt privé `erwanc67/tsfm-energy-data` (lecture seule, intégrité SHA256SUMS vérifiée avant usage). EXPESIGNO : **utilisable seulement après l'accord du responsable des données (GAEL)** ; d'ici là, harness testé sur OPSD et sur des **données synthétiques au format EXPESIGNO** (format décrit dans `NOTES_expesigno.md`). ELECTER : pipeline sans (accepté). Copie sur Jean Zay : à confirmer avec l'accord GAEL | Volet EXPESIGNO de C2 et piste DR **en attente de l'accord GAEL** ; aucune donnée EXPESIGNO copiée dans un autre dépôt, un log ou un rapport partageable |
 | H3 | Budget GPU alloué à la mission | 1 500 h H100 | L'estimation du Gate 1 est comparée à ce plafond |
 | H4 | Échéance | Pas d'échéance dure | Aucun ordre de coupe déclenché par le calendrier |
 | H5 | Définition du NRMSE (moyenne de la cible sur la fenêtre de test ; version étendue) | Défaut du §5 de la mission | À valider au Gate 0 (fiche « métriques » de C0) |
 | H6 | Stockage des prévisions brutes Parquet (hors dépôt ; emplacement local et Jean Zay) | Hors dépôt, emplacement à fixer | Le livrable 4 et la définition du « terminé » en dépendent ; à trancher avant C1 (Q-G0-7) |
+| H8 | Stockage d'EXPESIGNO sur GitHub couvert par l'accord GAEL ? | **Non tranché** (réponse du 2026-12-16 laissée en choix [A]/[B]) → fichiers bruts EXPESIGNO **non lus** ; harness sur OPSD et EXPESIGNO synthétique | Si [B] : nouveau dépôt sans `expesigno/`, contrôle SHA256SUMS refait avant usage |
+| H9 | Météo ECMWF : emplacement et conditions d'accès MARS (réponse laissée « à compléter ») ; météo observée | Évaluer au Gate 1 les stations horaires Météo-France (données ouvertes) et ERA5 (Copernicus) | Régime 2 EXPESIGNO non spécifiable avant le Gate 1 |
+| H10 | Exclusion de foyers EXPESIGNO | Liste du working paper non publiée, **ne pas la reconstituer** : critère déclaré à l'avance (seuil de couverture), effectif obtenu rapporté à côté des 165 du papier (indice : 78 Contrôle, 87 Engagement) | Fixé dans la spec C2 |
 | H7 | Horodatage d'émission des alertes DR | **Levé** : SMS à J−1 19:00–19:30 ; 27 alertes (21 orange 18:00–20:00, 6 vertes 12:00–15:00, jours ouvrés) ; seul le groupe Engagement les a reçues | Origine J 00:00 locale : covariable ex ante ; origine < J−1 19:30 : oracle |
 
 ## 5. Matrice de preuves
@@ -145,7 +148,7 @@ mécanisme interne ni sur d'autres modèles.
 | E7a | « Fournir à M les covariables calendaires change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
 | E7b | « Fournir à M la météo observée sur l'horizon (oracle, non disponible en opération) change son erreur de X % [IC] sur T ; fournir la NWP émise avant l'origine la change de Y % [IC]. » | B-intra | C4, C5 | à faire | — |
 | E7c | « Pour les foyers du groupe Engagement, fournir à M les alertes DR émises avant l'origine (origine J 00:00 locale) change son erreur, sur les fenêtres DR de T, de X % [IC] (n événements). » Exploratoire si n est trop faible (compté en C0 sur 27 alertes). Conditionné à l'accord GAEL (H2). | B-intra | C4, C5 | à faire | — |
-| E7c-placebo | Critère **principal** fixé à l'avance : l'effet de la covariable DR chez Engagement moins le même effet chez Contrôle, IC 95 % qui exclut 0. Critère **placebo** : équivalence de l'effet chez Contrôle à 0 dans une marge δ fixée au Gate 0 (IC 90 % inclus dans ±δ, TOST) ; « non concluant » si l'IC du placebo est plus large que l'effet observé chez Engagement. Formulation : « un effet placebo non nul indique que le gain lié à la covariable DR chez M n'est pas propre au groupe Engagement » ; l'interprétation « réaction à l'alerte » suppose une affectation aléatoire des groupes (question à l'utilisateur). | B-intra | C4, C5 | à faire | — |
+| E7c-placebo | Critère **principal** fixé à l'avance : l'effet de la covariable DR chez Engagement moins le même effet chez Contrôle, IC 95 % qui exclut 0. Critère **placebo** : équivalence de l'effet chez Contrôle à 0 dans une marge δ fixée au Gate 0 (IC 90 % inclus dans ±δ, TOST) ; « non concluant » si l'IC du placebo est plus large que l'effet observé chez Engagement. Formulation : « un effet placebo non nul indique que le gain lié à la covariable DR chez M n'est pas propre au groupe Engagement » ; affectation aléatoire Contrôle / Traité confirmée (working paper, section 1 ; analyse d'origine en différence de différences), donc la différence Engagement − Contrôle se lit comme l'effet de l'alerte sur l'apport de la covariable ; limite déclarée : échantillon non représentatif de la population. | B-intra | C4, C5 | à faire | — |
 | E8 | « Fournir à M un contexte multivarié (groupe de séries) change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
 | E9 | « Regroupés par famille d'architecture, les systèmes se classent ainsi … » (descriptif ; nombre de systèmes par famille donné ; aucun test entre familles ; aucune conclusion au niveau « famille »). | B | C5 | à faire | — |
 | E10 | « Le classement probabiliste (CRPS/WQL) concorde / diverge du classement ponctuel » : tau de Kendall [IC bootstrap], critère fixé au Gate 0 ; calibration (couverture 80 % et 90 %). | B | C5 | à faire | — |
@@ -214,7 +217,8 @@ mécanisme interne ni sur d'autres modèles.
       une figure ou un rapport partageable ;
     - adaptateur EXPESIGNO : heure locale sans fuseau (convention fin d'intervalle à vérifier), jours de changement d'heure
       à 46 et 48 pas, sentinelle 2^21 − 1 → NaN, colonne vide, trous de l'index, 8 foyers exclus par le working paper
-      (non marqués dans le fichier ; source de la liste à fournir par l'utilisateur) : règles explicites et testées, sur les données synthétiques qui reproduisent ces cas ;
+      (liste non publiée : critère d'exclusion par seuil de couverture déclaré à l'avance, effectif rapporté à côté des 165,
+      H10) : règles explicites et testées, sur les données synthétiques qui reproduisent ces cas ;
     - adaptateurs de données OPSD et EXPESIGNO conformes au schéma canonique, avec règles documentées et testées pour trous, changements d'heure, doublons, valeurs négatives, aberrations ; aucune imputation silencieuse ; taux de manquants par série ;
     - baselines seasonal naive journalier et hebdomadaire au minimum ;
     - toutes les métriques du §4 et les statistiques (bootstrap hiérarchique, DM-HLN + Holm, Friedman/Nemenyi même si N est trop petit, signalé) ;
@@ -302,6 +306,8 @@ mécanisme interne ni sur d'autres modèles.
   n minimal et δ au Gate 0. Maximum de 2 tours atteint : les questions restantes vont à l'utilisateur.
 
 ## 8 bis. Questions ouvertes issues de la relecture (défauts proposés)
+- **Décision du 2026-12-16 : défauts de Q-G0-1 à Q-G0-8 acceptés** ; δ du placebo, n minimal d'alertes et groupe de
+  comparaison de E12 tranchés au Gate 0.
 - Q-G0-1 : skill pivot ponctuel sur la **MAE** ; skill probabiliste sur le **CRPS/WQL** relatif à un naïf probabiliste =
   seasonal naive journalier + quantiles empiriques de ses résidus sur la période de val. Seuil « ≥ 2 points » appliqué
   au skill MAE.
@@ -323,7 +329,7 @@ mécanisme interne ni sur d'autres modèles.
 | v0 | 2026-12-15 | Brouillon initial | — | non |
 | v1 | 2026-12-15 | Corrections issues de la relecture tour 1 (voir §8) ; questions Q-G0-1 à Q-G0-8 | Relecture | non |
 | v2 | 2026-12-16 | H1 (protocole OPSD reconstruit déclaré), H2 (dépôt `tsfm-energy-data`, accord GAEL, EXPESIGNO synthétique), H7 levé (chronologie des alertes, origine J 00:00), placebo groupe Contrôle (E7c-placebo), alignement NWP ECMWF ; annexe D | Compléments de l'utilisateur | non |
-| v2.1 | 2026-12-16 | Corrections de la vérification ciblée tour 2 (voir §8) | Relecture | non |
+| v2.1 | 2026-12-16 | Corrections de la vérification ciblée tour 2 (voir §8) | Relecture | **oui** (2026-12-16), annexe C comprise ; réponses : cible OPSD, affectation aléatoire, exclusions par critère déclaré (H10), météo observée à évaluer au Gate 1 (H9), Q-G0-1 à Q-G0-8 défauts acceptés ; H8 non tranché |
 
 ## Annexe A — Demande d'origine (recopiée telle quelle)
 
