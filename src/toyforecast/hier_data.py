@@ -8,9 +8,10 @@ Ce que voient les modèles (D5)
 ------------------------------
 ``HierData.model_view()`` ne renvoie que ``values``, ``index``, ``S`` et les colonnes
 ``MODEL_META_COLUMNS`` de ``meta``. Les ``series_id`` sont opaques (``P00``, ``P00-B0``,
-``P00-B0-U0`` à ``U3``) : l'usage n'apparaît que dans ``meta.usage``. Température, jours fériés,
-événements, ``params``, ``profile`` et ``usage`` sont des données de **diagnostic** : aucun modèle
-ne doit les lire.
+``P00-B0-U0`` à ``U3``) : l'usage n'apparaît que dans ``meta.usage``. L'ordre des 4 enfants est
+permuté par bâtiment (source ``usage_order``) : le suffixe ne révèle pas l'usage. Température,
+jours fériés, événements, ``params``, ``profile`` et ``usage`` sont des données de
+**diagnostic** : aucun modèle ne doit les lire.
 
 Constantes
 ----------
@@ -44,6 +45,8 @@ import numpy as np
 import pandas as pd
 
 STEPS_PER_DAY = 48
+STEP_HOURS = 0.5  # durée d'un pas (30 min)
+N_USAGES = 4  # chauffage, éclairage, prises/process, résidu
 USAGES = ("chauffage", "eclairage", "prises", "residu")
 PROFILES = ("residentiel", "tertiaire")
 
@@ -111,7 +114,10 @@ ABSENCE_RATE, ABSENCE_DAYS = 2.0, (1, 5)  # par an ; durée U{1..5} jours
 PEAK_RATE, PEAK_HOURS, PEAK_MULT = 6.0, (2, 8), (1.3, 2.0)  # par an ; U{2..8} h ; U(1,3 ; 2,0)
 MAX_EVENTS_PER_DAY = 3  # Poisson par jour tronqué à 3 (probabilité de dépassement ~ 1e-9)
 
-_COMPONENTS = ("struct", "events", "temp", "tbat", "shift", "light", "resid", "nday", "nstep")
+# Une source d'aléa par composante. Toujours **ajouter en fin** : ``SeedSequence.spawn`` donne au
+# i-ème enfant la clé (i,), indépendamment du nombre d'enfants : les flux existants sont inchangés.
+_COMPONENTS = ("struct", "events", "temp", "tbat", "shift", "light", "resid", "nday", "nstep",
+               "usage_order")
 
 
 @dataclass
@@ -134,8 +140,10 @@ class HierData:
       pour un poste ; ``usage`` vaut "" hors niveau bas ; ``profile`` vaut "mixte" pour un poste).
     - ``temperature`` : float64 [T, n_postes] ; ``holidays`` : DatetimeIndex des jours fériés ;
       ``events`` : journal des absences et pics.
-    - ``params`` (diagnostic) : dict ``{"batiment": DataFrame des tirages par bâtiment, "t_bat":
-      T_b [T, B], "t_filtree": température filtrée du chauffage [T, B]}``.
+    - ``params`` (diagnostic) : dict ``{"batiment": DataFrame des tirages par bâtiment (dont
+      ``usage_U0``..``usage_U3`` : l'usage de chaque suffixe), "t_bat": T_b [T, B], "t_filtree":
+      température filtrée du chauffage [T, B], "shift_day_h": décalage journalier [jours, B],
+      "light_mult": intensité journalière de l'éclairage tertiaire [jours, B]}``.
     """
 
     values: np.ndarray
@@ -148,13 +156,13 @@ class HierData:
     params: dict | None = None
 
     def model_view(self) -> ModelView:
-        """Seule vue destinée aux modèles (D5) : aucun champ de diagnostic."""
-        return ModelView(
-            values=self.values,
-            index=self.index,
-            S=self.S,
-            meta=self.meta.loc[:, list(MODEL_META_COLUMNS)].copy(),
-        )
+        """Seule vue destinée aux modèles (D5) : aucun champ de diagnostic. ``values`` et ``S`` sont
+        des copies en lecture seule : aucun tampon n'est partagé avec ``HierData``."""
+        values, S = self.values.copy(), self.S.copy()
+        values.setflags(write=False)
+        S.setflags(write=False)
+        return ModelView(values=values, index=self.index.copy(), S=S,
+                         meta=self.meta.loc[:, list(MODEL_META_COLUMNS)].copy())
 
 
 def easter(year: int) -> date:
@@ -213,6 +221,8 @@ def _ar1(rng: np.random.Generator, n: int, phi, sd) -> np.ndarray:
 
 
 def _check_int(name, value, minimum=1):
+    """Valide un entier (``numbers.Integral``, hors booléen) >= ``minimum`` ; ``ValueError`` sinon.
+    Renvoie un ``int`` Python (les entiers numpy sont acceptés)."""
     if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value < minimum:
         raise ValueError(f"{name} doit être un entier >= {minimum} (reçu {value!r})")
     return int(value)
@@ -227,18 +237,22 @@ def _draw_events(ss: np.random.SeedSequence, n_days: int, n_bat: int) -> pd.Data
     une absence du même bâtiment est supprimé ; un pic qui en chevauche une est tronqué à son début.
     """
     n_steps = n_days * STEPS_PER_DAY
-    g = [np.random.default_rng(s) for s in ss.spawn(7)]
+    names = ("abs_count", "abs_start", "abs_dur", "pk_count", "pk_start", "pk_dur", "pk_mult")
+    g = {n: np.random.default_rng(c) for n, c in zip(names, ss.spawn(len(names)), strict=True)}
     shape = (n_days, n_bat, MAX_EVENTS_PER_DAY)
     rows = []
-    for kind, rate, kc, ks, kd in (("absence", ABSENCE_RATE, 0, 1, 2), ("pic", PEAK_RATE, 3, 4, 5)):
-        count = np.minimum(g[kc].poisson(rate / DAYS_PER_YEAR, size=(n_days, n_bat)),
+    for kind, rate, pre in (("absence", ABSENCE_RATE, "abs"), ("pic", PEAK_RATE, "pk")):
+        count = np.minimum(g[pre + "_count"].poisson(rate / DAYS_PER_YEAR, size=(n_days, n_bat)),
                            MAX_EVENTS_PER_DAY)
-        offset = g[ks].integers(0, STEPS_PER_DAY, size=shape)
+        offset = g[pre + "_start"].integers(0, STEPS_PER_DAY, size=shape)
         if kind == "absence":
-            dur = g[kd].integers(ABSENCE_DAYS[0], ABSENCE_DAYS[1] + 1, size=shape) * STEPS_PER_DAY
+            dur = g["abs_dur"].integers(ABSENCE_DAYS[0], ABSENCE_DAYS[1] + 1,
+                                        size=shape) * STEPS_PER_DAY
         else:
-            dur = g[kd].integers(PEAK_HOURS[0], PEAK_HOURS[1] + 1, size=shape) * 2
-        mult = g[6].uniform(PEAK_MULT[0], PEAK_MULT[1], size=shape) if kind == "pic" else None
+            dur = g["pk_dur"].integers(PEAK_HOURS[0], PEAK_HOURS[1] + 1,
+                                       size=shape) * round(1 / STEP_HOURS)
+        mult = g["pk_mult"].uniform(PEAK_MULT[0], PEAK_MULT[1], size=shape) \
+            if kind == "pic" else None
         slots = np.arange(MAX_EVENTS_PER_DAY)[None, None, :]
         day, bat, slot = np.nonzero(count[:, :, None] > slots)
         rows.append(pd.DataFrame({
@@ -279,6 +293,20 @@ def _resolve_peaks(ev: pd.DataFrame) -> pd.DataFrame:
     return ev.sort_values(["type", "bat", "start_step"], kind="stable").reset_index(drop=True)
 
 
+def _event_masks(ev: pd.DataFrame, n_steps: int, n_bat: int):
+    """Masque d'absence [T, B] (bool) et multiplicateur de pic [T, B] (1 hors pic). Deux pics qui se
+    chevauchent : le plus grand multiplicateur s'applique (H9, D6)."""
+    absent = np.zeros((n_steps, n_bat), dtype=bool)
+    peak = np.ones((n_steps, n_bat))
+    for e in ev.itertuples(index=False):
+        if e.type == "absence":
+            absent[e.start_step:e.end_step, e.bat] = True
+        else:
+            seg = peak[e.start_step:e.end_step, e.bat]
+            np.maximum(seg, e.multiplier, out=seg)
+    return absent, peak
+
+
 def make_hierarchy(
     n_postes: int = 12,
     n_batiments: int = 6,
@@ -301,6 +329,7 @@ def _generate(n_postes, n_batiments, start, n_days, seed, noise: bool) -> HierDa
     P = _check_int("n_postes", n_postes)
     nb = _check_int("n_batiments", n_batiments)
     D = _check_int("n_days", n_days, 7)
+    seed = _check_int("seed", seed, 0)  # SeedSequence refuse les graines négatives
     try:
         t0 = pd.Timestamp(start)
     except (ValueError, TypeError) as exc:
@@ -308,7 +337,7 @@ def _generate(n_postes, n_batiments, start, n_days, seed, noise: bool) -> HierDa
     if pd.isna(t0) or t0 != t0.normalize():
         raise ValueError(f"start doit être à minuit (reçu {start!r})")
     B = P * nb
-    n_bas = B * 4
+    n_bas = B * N_USAGES
     T = D * STEPS_PER_DAY
     ss = dict(zip(_COMPONENTS, np.random.SeedSequence(seed).spawn(len(_COMPONENTS)), strict=True))
     rng = {k: np.random.default_rng(v) for k, v in ss.items() if k != "events"}
@@ -319,10 +348,10 @@ def _generate(n_postes, n_batiments, start, n_days, seed, noise: bool) -> HierDa
     # --- Calendrier ---
     days = index[::STEPS_PER_DAY]
     off_day = ((days.dayofweek.to_numpy() >= 5) | days.isin(holidays))[:, None, None]  # [D,1,1]
-    hour = (np.arange(STEPS_PER_DAY) / 2.0)[None, :, None]  # [1,48,1]
+    hour = (np.arange(STEPS_PER_DAY) * STEP_HOURS)[None, :, None]  # [1,48,1]
     doy_day = (days.dayofyear.to_numpy() - 1.0 + 0.5)[:, None, None]
     doy_step = np.repeat(days.dayofyear.to_numpy() - 1.0, STEPS_PER_DAY) \
-        + np.tile(np.arange(STEPS_PER_DAY) / 2.0, D) / 24.0
+        + np.tile(np.arange(STEPS_PER_DAY) * STEP_HOURS, D) / 24.0
     day_len = DAYLEN_MEAN - DAYLEN_AMP * np.cos(
         2 * np.pi * (doy_day - DAYLEN_PHASE_DAY) / DAYS_PER_YEAR)  # [D,1,1]
 
@@ -351,26 +380,19 @@ def _generate(n_postes, n_batiments, start, n_days, seed, noise: bool) -> HierDa
 
     # --- Événements (H9) ---
     ev = _draw_events(ss["events"], D, B)
-    absent = np.zeros((T, B), dtype=bool)
-    peak = np.ones((T, B))
-    for e in ev.itertuples(index=False):
-        if e.type == "absence":
-            absent[e.start_step:e.end_step, e.bat] = True
-        else:
-            seg = peak[e.start_step:e.end_step, e.bat]
-            np.maximum(seg, e.multiplier, out=seg)
+    absent, peak = _event_masks(ev, T, B)
     present = (~absent).astype(float).reshape(D, STEPS_PER_DAY, B)
 
     # --- Températures (H6, H6bis) ---
     ann = TEMP_MEAN - TEMP_ANN_AMP * np.cos(2 * np.pi * (doy_step - TEMP_MIN_DAY) / DAYS_PER_YEAR)
-    dayc = -TEMP_DAY_AMP * np.cos(2 * np.pi * (np.tile(np.arange(STEPS_PER_DAY) / 2.0, D)
+    dayc = -TEMP_DAY_AMP * np.cos(2 * np.pi * (np.tile(np.arange(STEPS_PER_DAY) * STEP_HOURS, D)
                                                - TEMP_MIN_HOUR) / 24.0)
     ar = _ar1(rng["temp"], T, np.r_[TEMP_COMMON_PHI, np.full(P, TEMP_LOCAL_PHI)],
               np.r_[TEMP_COMMON_SD, np.full(P, TEMP_LOCAL_SD)])
     temperature = (ann + dayc)[:, None] + ar[:, :1] + ar[:, 1:]
     t_bat = temperature[:, poste_of_b] + _ar1(rng["tbat"], T, TEMP_BLD_PHI * np.ones(B),
                                               TEMP_BLD_SD)
-    keep_t = np.exp(-0.5 / tau)  # pas de 0,5 h
+    keep_t = np.exp(-STEP_HOURS / tau)  # filtre exponentiel, pas de 0,5 h
     t_filt = np.empty_like(t_bat)
     t_filt[0] = t_bat[0]
     for t in range(1, T):
@@ -433,12 +455,15 @@ def _generate(n_postes, n_batiments, start, n_days, seed, noise: bool) -> HierDa
     resid = unit_mean(fac[np.maximum(i0, 0)] * (1.0 - wgt) + fac[i0 + 1] * wgt)
 
     # --- Assemblage des sous-compteurs ---
-    bas = np.empty((T, B, 4))
+    bas = np.empty((T, B, N_USAGES))
     bas[:, :, 0] = heat * (shares[:, 0] * (1 - r_res) * scale)
     bas[:, :, 1] = light * (shares[:, 1] * (1 - r_res) * scale)
     bas[:, :, 2] = plug * (shares[:, 2] * (1 - r_res) * scale)
     bas[:, :, 3] = resid * (r_res * scale)
-    bas = bas.reshape(T, n_bas)
+    # Ordre des 4 enfants permuté par bâtiment (D5, identifiants opaques) : order[b, k] = usage
+    # placé en colonne k du bâtiment b. Correspondance lisible seulement dans meta.usage et params.
+    order = np.argsort(rng["usage_order"].random((B, N_USAGES)), axis=1)
+    bas = np.take_along_axis(bas, order[None, :, :], axis=2).reshape(T, n_bas)
     if noise:
         xn = _ar1(rng["nday"], D, NOISE_DAY_PHI * np.ones(n_bas), NOISE_DAY_SD)
         day_fac = np.exp(xn - NOISE_DAY_SD**2 / 2.0)
@@ -448,29 +473,29 @@ def _generate(n_postes, n_batiments, start, n_days, seed, noise: bool) -> HierDa
         np.exp(yn, out=yn)
         bas *= yn
         del yn
-    bas3 = bas.reshape(T, B, 4)
+    bas3 = bas.reshape(T, B, N_USAGES)
     bld_vals = bas3.sum(axis=2)
     poste_vals = bld_vals.reshape(T, P, nb).sum(axis=2)
     values = np.concatenate([poste_vals, bld_vals, bas], axis=1)
 
     # --- Matrice S et métadonnées (H1) ---
     S = np.vstack([
-        np.kron(np.eye(P), np.ones((1, nb * 4))),
-        np.kron(np.eye(B), np.ones((1, 4))),
+        np.kron(np.eye(P), np.ones((1, nb * N_USAGES))),
+        np.kron(np.eye(B), np.ones((1, N_USAGES))),
         np.eye(n_bas),
     ])
     prof_name = np.where(is_tert, "tertiaire", "residentiel")
     ids_p = [f"P{p:02d}" for p in range(P)]
     ids_b = [f"P{poste_of_b[b]:02d}-B{b % nb}" for b in range(B)]
-    ids_u = [f"{ids_b[b]}-U{u}" for b in range(B) for u in range(4)]
+    ids_u = [f"{ids_b[b]}-U{u}" for b in range(B) for u in range(N_USAGES)]
     meta = pd.DataFrame({
         "series_id": ids_p + ids_b + ids_u,
         "level": ["poste"] * P + ["batiment"] * B + ["bas"] * n_bas,
         "parent": [""] * P + [ids_p[p] for p in poste_of_b] + [ids_b[b] for b in range(B)
-                                                              for _ in range(4)],
-        "poste": np.r_[np.arange(P), poste_of_b, np.repeat(poste_of_b, 4)],
-        "profile": ["mixte"] * P + list(prof_name) + list(np.repeat(prof_name, 4)),
-        "usage": [""] * (P + B) + list(USAGES) * B,
+                                                              for _ in range(N_USAGES)],
+        "poste": np.r_[np.arange(P), poste_of_b, np.repeat(poste_of_b, N_USAGES)],
+        "profile": ["mixte"] * P + list(prof_name) + list(np.repeat(prof_name, N_USAGES)),
+        "usage": [""] * (P + B) + np.array(USAGES)[order].ravel().tolist(),
     })
 
     events = ev.assign(
@@ -487,7 +512,9 @@ def _generate(n_postes, n_batiments, start, n_days, seed, noise: bool) -> HierDa
         "share_prises": shares[:, 2], "plug_base": plug_base, "light_floor": light_floor,
         "shift_h": delta, "ramp_h": ramp, "threshold": thr,
         "tau_h": tau, "light_pre_h": pre, "light_post_h": post,
+        **{f"usage_U{k}": np.array(USAGES)[order[:, k]].tolist() for k in range(N_USAGES)},
     })
-    params = {"batiment": batiment, "t_bat": t_bat, "t_filtree": t_filt}
+    params = {"batiment": batiment, "t_bat": t_bat, "t_filtree": t_filt,
+              "shift_day_h": eps_day, "light_mult": mult_day[:, 0, :]}
     return HierData(values=values, index=index, S=S, meta=meta, temperature=temperature,
                     holidays=holidays, events=events, params=params)
