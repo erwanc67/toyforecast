@@ -48,7 +48,6 @@ USAGES = ("chauffage", "eclairage", "prises", "residu")
 PROFILES = ("residentiel", "tertiaire")
 
 # Attributs destinés aux modèles (tout le reste est réservé au diagnostic).
-MODEL_FIELDS = ("values", "index", "S", "meta")
 MODEL_META_COLUMNS = ("series_id", "level", "parent", "poste")
 
 DAYS_PER_YEAR = 365.25
@@ -250,19 +249,31 @@ def _draw_events(ss: np.random.SeedSequence, n_days: int, n_bat: int) -> pd.Data
         }))
     ev = pd.concat(rows, ignore_index=True)
     ev["end_step"] = np.minimum(ev["start_step"] + ev["duration_steps"], n_steps)
-    # pics et absences : règle causale (aucun pic pendant une absence)
+    return _resolve_peaks(ev)
+
+
+def _resolve_peaks(ev: pd.DataFrame) -> pd.DataFrame:
+    """Règle causale « aucun pic pendant une absence » (D6). Un pic qui commence pendant une
+    absence du même bâtiment est supprimé ; un pic qui en chevauche une est tronqué au **début de
+    la première absence chevauchée** (le plus petit début). Colonnes requises : ``bat, type,
+    start_step, end_step, multiplier``. Renvoie le journal trié, avec ``duration_steps =
+    end_step - start_step``."""
+    ev = ev.copy()
     ab = ev[ev.type == "absence"]
     by_bat = {b: list(zip(d.start_step, d.end_step, strict=True)) for b, d in ab.groupby("bat")}
     keep = np.ones(len(ev), dtype=bool)
     for i, e in enumerate(ev.itertuples(index=False)):
         if e.type != "pic":
             continue
+        cut = e.end_step
         for a0, a1 in by_bat.get(e.bat, ()):
             if a0 <= e.start_step < a1:
                 keep[i] = False
                 break
-            if e.start_step < a0 < e.end_step:
-                ev.at[i, "end_step"] = a0
+            if e.start_step < a0 < cut:
+                cut = a0  # plus petit début d'absence chevauchée
+        else:
+            ev.iloc[i, ev.columns.get_loc("end_step")] = cut
     ev = ev[keep].copy()
     ev["duration_steps"] = ev["end_step"] - ev["start_step"]
     return ev.sort_values(["type", "bat", "start_step"], kind="stable").reset_index(drop=True)
