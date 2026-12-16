@@ -10,6 +10,21 @@ Une entrée par spec ou expérience, la plus récente en haut. Gabarit :
 - Limites connues / questions ouvertes : ...
 ```
 
+## 2026-12-16 — Programme tsfm-tiny-archi : proposition de révision v4 et T1 v2 (plan : programmes/tsfm-tiny-archi/plan-v4-proposition.md, spec : specs/c1-socle.md)
+- Fait :
+  - spec C1 amendée (D1 à D8 acceptés) ; T5 et T6 suspendus le 2026-12-16 sur demande de l'utilisateur ;
+  - programme scindé : projet A (squelette pré-entraînable, ce dépôt) et projet B (benchmark, dépôt séparé). Les
+    éléments transférés sont archivés dans `notes/transfert-projet-B.md` (brouillon) ;
+  - proposition v4 rédigée (cycles C1' à C5', catégories D et V), relue deux fois par reviewer-programme (0/100,
+    puis 6/100) ; points du tour 2 corrigés sans 3e relecture (maximum atteint). **Non validée.**
+  - T1 v2 réimplémenté de zéro (non commité) : 65 tests passent, 2 échouent (H10 (a), seeds 0 et 1).
+- Échecs et impasses :
+  - T1 v2 : avec les formes de H3 normalisées et des parts Dirichlet(2,2,2), l'éclairage domine la variance du
+    bâtiment (corr. éclairage/bâtiment > 0,95 sur 43 à 67 % des bâtiments), et les prises tertiaires dominent en
+    été (14 à 17 %). Les décalages, rampes et bruits de H3bis et H7bis ne suffisent pas. Piste testée hors dépôt :
+    plancher d'éclairage 0,7 et base des prises 1,0. Décision à l'utilisateur.
+- Limites connues / questions ouvertes : Q-v4-1 à Q-v4-11 (plan v4, §10) ; amendement de H3 pour T1.
+
 ## 2026-12-15 — Programme tsfm-tiny-archi, cycle C0 : cartographie (plan : programmes/tsfm-tiny-archi/plan.md, v3.5)
 - Fait : 4 commandes `/research` et 3 lectures complémentaires, sans aucun calcul. Notes : `notes/tsfm-masque-decodage.md`,
   `notes/tsfm-groupe-hierarchique.md`, `notes/tsfm-fiches-modeles-B.md`, `notes/mint-shrink-estimateur.md`,

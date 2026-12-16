@@ -47,7 +47,7 @@ ablations A, affirmations E2 à E11) passent au **projet B** (dépôt séparé),
 | # | Problème relevé | Pourquoi c'est important | Correction proposée | Coût | Décision |
 |---|---|---|---|---|---|
 | V4-M1 | **Classement implicite en C4'.** Des courbes de loss par option, ou une référence ajustée après avoir vu C4', deviennent de fait une comparaison sur val, sans protocole (une seed, pas d'IC) | Contredit « aucune conclusion comparative » ; biaise le projet B, qui hériterait d'une référence choisie sur nos données | Valeurs de référence **figées dans C2' avant tout entraînement**. V4 se lit sur **val-A** : val-B et le test restent intacts pour B. Pour les options (V5), le runner n'écrit **que des diagnostics de loss d'entraînement** (métriques val vides, `arm = functional_check`). C4' ne rapporte que réussi / échoué par critère. Le contrat déclare que ces lignes n'ont aucune valeur comparative. Toute modification de la référence après C4' passe par `/programme réviser` | Nul | à décider |
-| V4-M2 | **Fuite par le canal de covariables futures connues.** Une covariable observée seulement dans le passé (température mesurée), traitée comme connue dans le futur, fuit. Une « prévision » météo parfaite (oracle) rend le canal trivialement utile | Le canal est désormais obligatoire et sera réutilisé par B sur données réelles | **Disponibilité datée** : chaque valeur de covariable porte un `issue_time` (instant où elle est connue). Le masque du modèle se construit à partir de (origine, `issue_time`) : une valeur est utilisable si `issue_time` ≤ origine. Les covariables prévues (météo) sont stockées **par millésime**, avec une erreur qui croît avec l'échéance. Tests de perturbation, paramétrés sur {masque causal / bidirectionnel} × {groupe on / off} × {covariables on / off} : (i) le futur de la cible et des valeurs non encore émises est sans effet ; (ii) une valeur émise après l'origine (`issue_time` > o) est sans effet ; (iii) les valeurs au-delà de o + 48 sont sans effet ; (iv) les statistiques de normalisation des covariables ne dépendent que du contexte ; (v) dans l'attention de groupe, les tokens futurs d'une covariable non disponible sont masqués. Test de branchement : sur une covariable synthétique construite pour être informative, la loss d'entraînement est inférieure à celle du contrôle permuté (test unitaire, seed fixée, marge déclarée), **sans aucune affirmation sur l'apport des covariables en prévision** | ≈ 1 tâche de tests en C3' ; covariables synthétiques (Q-v4-1) | à décider |
+| V4-M2 | **Fuite par le canal de covariables futures connues.** Une covariable observée seulement dans le passé (température mesurée), traitée comme connue dans le futur, fuit. Une « prévision » météo parfaite (oracle) rend le canal trivialement utile | Le canal est désormais obligatoire et sera réutilisé par B sur données réelles | **Disponibilité datée** : chaque valeur de covariable porte un `issue_time` (instant où elle est connue). Le masque du modèle se construit à partir de (origine, `issue_time`) : une valeur est utilisable si `issue_time` ≤ origine. Les covariables prévues (météo) sont stockées **par millésime**, avec une erreur qui croît avec l'échéance. Tests de perturbation, paramétrés sur {masque causal / bidirectionnel} × {groupe on / off} × {covariables on / off} : (i) le futur de la cible et des valeurs non encore émises est sans effet ; (ii) une valeur émise après l'origine (`issue_time` > o) est sans effet ; (iii) les valeurs au-delà de o + 48 sont sans effet ; (iv) les statistiques de normalisation des covariables ne dépendent que du contexte ; (v) dans l'attention de groupe, les tokens futurs d'une covariable non disponible sont masqués. Test de branchement : sur une covariable synthétique construite pour être informative, la loss d'entraînement est inférieure d'au moins 5 % à celle du contrôle permuté (test unitaire, seed fixée), **sans aucune affirmation sur l'apport des covariables en prévision** | ≈ 1 tâche de tests en C3' ; covariables synthétiques (Q-v4-1) | à décider |
 | V4-M3 | **« Le générateur produit déjà ce schéma » : inexact.** `HierData` a un `series_id` opaque, un niveau, un parent et des horodatages, mais pas de format long, pas de covariables exposées, pas de version de schéma | Le contrat avec B repose sur ce schéma | Nouvelle tâche C1' : schéma canonique **0.x sans covariables** (`schema_version`), validateur, conversion `HierData.model_view()` → schéma. Les covariables (avec `issue_time`) entrent en **version mineure après la fiche C2' sur les covariables** (V4-M10). Cas refusés par le validateur, énumérés : parent manquant ; cycle dans la hiérarchie ; doublon de timestamp ; niveau incohérent avec le parent ; timestamp naïf (sans fuseau) ; fréquence non déclarée ou irrégulière ; cohérence hors tolérance déclarée | ≈ 1 tâche | à décider |
 | V4-M4 | **Fiches de C2' sans règle de choix de la référence.** Une fiche « justifiée » par intuition peut être lue comme une preuve | Règle de `methodo.md` sur les affirmations causales | Chaque fiche : valeur de référence, options exposées, **règle de choix** (ablation publiée à budget égal > ablation partielle > analogie de domaine > coût et simplicité > intuition), **étiquette de preuve** (L-fort, L-faible, analogie, intuition), aucun verbe causal sans L-fort, ce que B devra tester (affirmation A future), coût. Relecture par `reviewer-programme` avec la consigne de vérifier la cohérence étiquette / formulation | Nul | à décider |
 | V4-M5 | **Notes de C0 incomplètes pour C2'.** C0 couvre le masque et le décodage, l'attention de groupe et la tête multi-niveaux, et les modèles B. Ne sont pas couverts : covariables, encodage positionnel, normalisation, objectif de pré-entraînement, dimensionnement, mélange de données | Une fiche ne peut pas déclarer un niveau L sans lecture | C2' commence par 3 `/research` (inputs pré-rédigés au §6) | ≈ 2 à 3 h d'agents, aucun calcul | à décider |
@@ -58,7 +58,13 @@ ablations A, affirmations E2 à E11) passent au **projet B** (dépôt séparé),
 | V4-M10 | **Ordre « cartographie après code » pour les covariables** : le schéma avec covariables serait figé en C1', avant la `/research` sur les covariables de C2' | Règle « la cartographie précède tout code » | Option (b) du relecteur : schéma 0.x **sans covariables** en C1', covariables ajoutées en version mineure (0.(x+1)) en C3', après la fiche « canal de covariables » | Nul | à décider |
 | V4-M11 | **Contrat avec B insuffisant pour un jeu réel** : niveaux `poste`, `batiment` et `bas` codés en dur dans `runs.csv` et dans l'agrégation (H18) ; fréquence, fuseau, changement d'heure, valeurs manquantes, cohérence inexacte, splits propres à chaque jeu non traités ; `runs.csv` non versionné | Q4 ; V7 | Le contrat déclare : nombre de niveaux variable (`level_names` en métadonnée) ; horodatage UTC obligatoire ; fréquence déclarée ; NaN autorisés avec masque ; tolérance de cohérence déclarée ; splits fournis par l'utilisateur (échelle du MASE sur le train du jeu). `runs.csv` passe à des **métriques au format long** (`metric`, `level`, `value`) dans un fichier `runs_metrics.csv` lié par `run_id`, avec `runs_format_version`. V7 devient un test de consommateur minimal hors dépôt (voir §5) | ≈ 1 tâche en C1' (format de `runs.csv`) ; contrat en C5' | à décider |
 | V4-M12 | **Divergence d'une option confondue avec le LR** : toutes les options tournent au LR de la référence, sans sweep | Étiqueter une option « expérimentale » biaiserait B | Règle déclarée à l'avance : en cas de divergence, **un seul nouvel essai à LR/3**, puis l'étiquette « non vérifiée au LR de référence (LR = …, seed s ; nouvel essai à LR/3 : réussi / échoué) », jamais « expérimentale ». La fiche transmise à B précise que le LR n'a pas été réglé par option | ≤ 1 run par option divergente | à décider |
-| V4-M13 | **Boucle multi-jeux non vérifiée** ; stratification par niveau non définie pour des niveaux hétérogènes | Livrable 4 | V8 en C4' : chargeur sur 2 jeux canoniques hétérogènes (D à la seed 0, plus une hiérarchie 2 × 3 à 2 niveaux, au pas horaire, sans covariable) ; proportions d'échantillonnage conformes à la fiche « mélange de données » (tolérance déclarée) ; aucune fenêtre ne traverse une frontière de split ; les groupes restent internes à un jeu ; stratification définie **par jeu puis par niveau** | < 1 min de calcul | à décider |
+| V4-M13 | **Boucle multi-jeux non vérifiée** ; stratification par niveau non définie pour des niveaux hétérogènes | Livrable 4 | V8 en C4' : chargeur sur 2 jeux canoniques hétérogènes (D à la seed 0, plus le jeu D2 défini en V8, au pas de 30 min, sans covariable) ; proportions d'échantillonnage conformes à la fiche « mélange de données » (tolérance déclarée) ; aucune fenêtre ne traverse une frontière de split ; les groupes restent internes à un jeu ; stratification définie **par jeu puis par niveau** | < 1 min de calcul | à décider |
+| V4-M14 | **Le DR change la cible** : il contredit « D inchangé bit à bit » (relecture tour 2, N1) | Un second corpus implicite, non spécifié | Corpus distinct **`D-cov`**, produit par un flux dédié : l'effet du DR s'applique aux sous-compteurs du bas (prises et chauffage), puis on ré-agrège avec des sommes exactes. Covariables portées par le **poste** (DR, météo) et communes (calendrier). Le test bit à bit porte sur **D**, que le canal ne modifie pas. V4 se lit sur D seul | ≈ 1 tâche en C3' | à décider |
+| V4-M15 | **Millésimes fabriqués par origine** : le test de non-fuite ne peut pas discriminer (N2) | Sur données réelles, B rencontrera des émissions à heures fixes | Millésimes météo sur une **grille fixe** (4 par jour : 00:00, 06:00, 12:00, 18:00), chacun couvrant 72 h. L'erreur est un AR(1) le long de l'échéance (φ = 0,9), d'écart-type croissant de 0,5 °C à 2,5 °C entre 0 et 72 h d'**échéance réelle** (horodatage − `issue_time`). Règle de sélection : **dernier millésime avec `issue_time` ≤ origine** ; une échéance qui ne couvre pas o + 48 est masquée. La température **observée passée** est exposée comme `past_only`, avec `issue_time` = horodatage + 1 h (latence). Le test (ii) inclut une origine entre deux émissions et un cas d'échéance trop courte | Inclus dans la tâche « covariables synthétiques » | à décider |
+| V4-M16 | **Pas de fiche « optimisation et budget d'entraînement »**, alors que V4, V5 et V4-M12 en dépendent (N3) | Dépendance envers un résultat non planifié | Fiche ajoutée au lot 2 de C2' : LR, schedule, warmup, taille de batch, clipping, tokens par run, avec une étiquette réaliste (analogie ou intuition). Le critère V5 est précisé avec elle (norme du gradient mesurée **avant** clipping) | Inclus dans C2' | à décider |
+| V4-M17 | **Seconde fréquence introduite sans fiche** (N4) | La décision v3.7 « multi-échelle : spatiale seulement, pas de 30 min » disparaissait sans mention | **Décision maintenue** : pas de 30 min seulement dans A v0.1. Les jeux de V7 et V8 sont au pas de 30 min. Le multi-fréquence devient un point ouvert (pour B et une version ultérieure) ; la fréquence est déclarée dans le schéma et vérifiée égale à 30 min par le modèle | Nul | à décider |
+| V4-M18 | **Corpus d'entraînement de C4' non défini** (N6) | Le canal obligatoire ne serait jamais entraîné de bout en bout | Référence (V4) entraînée sur **D seul**, canal désactivé. Le mélange de V8 fait l'objet d'un run séparé, court, sans métrique val. L'option « covariables activées » est entraînée sur **`D-cov`** dans V5 (1 seed, diagnostics de loss seulement) | Inclus dans le budget de C4' | à décider |
+| V4-M19 | **Gain suspect** absent de V4 (m1, `methodo.md`) | Garde-fou de la v3.7 | Si le WQL relatif est < 0,7 à un niveau, V4 n'est pas déclaré réussi avant une vérification de fuite (tests de perturbation relancés sur le checkpoint) | Nul | à décider |
 
 ## 4. Inputs validés
 ### 4.1 Repris de v3.7, toujours valables pour A
@@ -102,15 +108,16 @@ Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
 | # | Élément | Type et étiquette | Cycle | Statut | Preuve |
 |---|---|---|---|---|---|
 | E1 | « Les auteurs de M rapportent que [élément] aide… » (C0) | L | C0 | **fait** | notes de C0 |
-| D1…Dn | Une fiche par composant : tokenisation et patch, normalisation d'instance, encodage positionnel, masque (référence et option), attention temporelle et de groupe, canal de covariables, plongement de niveau, tête quantile, objectif de pré-entraînement, pondération multi-tâches, dimensionnement a priori, mélange de données | D + étiquette | C2' | à faire | dossier de conception |
+| D1…Dn | Une fiche par composant : optimisation et budget d'entraînement, tokenisation et patch, normalisation d'instance, encodage positionnel, masque (référence et option), attention temporelle et de groupe, canal de covariables, plongement de niveau, tête quantile, objectif de pré-entraînement, pondération multi-tâches, dimensionnement a priori, mélange de données | D + étiquette | C2' | à faire | dossier de conception |
 | V1 | Le générateur v2 satisfait H10 (seeds 0 et 1) et le diagnostic T11 est produit | V | C1' | en cours | spec C1 |
 | V2 | Le schéma canonique 0.x valide les données synthétiques et refuse les 7 cas mal formés énumérés en V4-M3 | V | C1' | à faire | |
+| V2bis | Le validateur du schéma 0.(x+1) refuse : `issue_time` naïf ; millésimes en double ; `issue_time` postérieur à l'horodatage pour une covariable `past_only` sans latence déclarée ; covariable `known_future` dont l'échéance ne couvre pas l'horizon déclaré. La règle de compatibilité « 0.x → 0.(x+1) : additif seulement » est vérifiée (un jeu 0.x reste valide) | V | C3' | à faire | |
 | V3 | Le squelette satisfait ses invariants : formes ; non-fuite par perturbation, tests (i) à (v) de V4-M2 sur le produit des options ; isolation des groupes ; causalité du masque ; paramètres et FLOPs conformes au calcul analytique ; aller-retour `save_pretrained` / `from_pretrained` | V | C3' | à faire | |
-| V4 | Sur le corpus D, pour chacune des seeds de la référence (Q-v4-2), le WQL relatif à J-7 est < 1 à chaque niveau sur **val-A** (31 origines à 00:00, moyenne géométrique des séries de chaque niveau). J-1 rapporté de façon descriptive. Test de fonctionnement, pas une mesure de performance | V | C4' | à faire | |
+| V4 | Sur le corpus D (référence entraînée sur D seul, canal désactivé), pour chacune des seeds de la référence (Q-v4-2), le WQL relatif à J-7 est < 1 à chaque niveau sur **val-A** (31 origines à 00:00, moyenne géométrique des séries de chaque niveau). J-1 rapporté de façon descriptive. Garde-fou V4-M19 (gain suspect). Test de fonctionnement, pas une mesure de performance | V | C4' | à faire | |
 | V5 | Chaque option s'entraîne sans divergence selon la définition de Q-v4-2 ; seuls des diagnostics de loss sont journalisés (V4-M1) ; règle V4-M12 en cas de divergence | V | C4' | à faire | |
-| V6 | DDP `gloo` à 2 processus CPU : gradients agrégés égaux, à tolérance déclarée, à ceux d'un processus unique sur le batch concaténé ; sampler partagé (l'union des échantillons des rangs égale l'époque mono-processus, sans recouvrement) ; tailles de batch locales égales et normalisation de la loss déclarée. NCCL et multi-nœud non testés | V | C4' | à faire | |
-| V7 | Consommateur minimal hors dépôt : `pip install git+file://…@v0.1` dans un venv propre ; un petit jeu canonique construit à la main, différent de D (2 niveaux, pas horaire, quelques NaN masqués ; une covariable `known_future` avec `issue_time` si le schéma ≥ 0.(x+1)) ; validation, un forward, un pas d'entraînement, calcul des métriques et écriture d'une ligne `runs.csv`, sans modifier A. Cas négatif : un timestamp naïf est refusé | V | C5' | à faire | |
-| V8 | Chargeur multi-jeux (V4-M13) | V | C4' | à faire | |
+| V6 | DDP `gloo` à 2 processus CPU : gradients agrégés égaux, à `allclose(rtol=1e-5, atol=1e-7)`, à ceux d'un processus unique sur le batch concaténé ; sampler partagé (l'union des échantillons des rangs égale l'époque mono-processus, sans recouvrement) ; tailles de batch locales égales et normalisation de la loss déclarée. NCCL et multi-nœud non testés | V | C4' | à faire | |
+| V7 | Consommateur minimal hors dépôt : `pip install git+file://…@v0.1` dans un venv propre ; un petit jeu canonique construit à la main, différent de D (2 niveaux, pas de 30 min, quelques NaN masqués ; une covariable `known_future` avec `issue_time`, **obligatoire**) ; validation, un forward, un pas d'entraînement, calcul des métriques et écriture d'une ligne `runs.csv`, sans modifier A. Cas négatif : un timestamp naïf est refusé | V | C5' | à faire | |
+| V8 | Chargeur multi-jeux (V4-M13) sur D et un second jeu **D2** : 2 niveaux, 3 parents × 4 enfants = 15 séries, pas de 30 min, 400 jours, splits par dates propres (300 / 50 / 50 jours). Proportions d'échantillonnage à ±2 points de pourcentage des proportions déclarées (10 000 tirages) ; aucune fenêtre ne traverse une frontière de split ; groupes internes à un jeu | V | C4' | à faire | |
 
 ## 6. Cycles
 | Cycle | Objectif (une décision ou un livrable) | Dépend de | Commandes | Budget | Critère de sortie | État |
@@ -132,8 +139,19 @@ Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
     colonnes `series_id` (opaque), `level`, `parent`, `timestamp` (UTC), `target`, masque de valeurs manquantes ;
     métadonnées `level_names`, fréquence ; validateur (7 cas refusés) ; conversion depuis `HierData.model_view()` ;
     sérialisation sans nouvelle dépendance (Q-v4-5) ;
-  - runner et `runs.csv` (T7) : format v1 selon V4-M11 (`runs.csv` sans métriques codées par niveau, plus
-    `runs_metrics.csv` en format long, `runs_format_version`, `schema_version`) ; T7-CA5 amendé.
+  - runner et `runs.csv` (T7), **format v1** (V4-M11) :
+    - `runs.csv`, une ligne par run : `run_id, exp_id, date, commit, dirty, config_path, config_hash,
+      runs_format_version, schema_version, dataset, cycle, axis, arm, model, seed, lr, n_params, tokens_seen,
+      tokens_per_param, flops_train, wall_time_s, device, hardware, torch_threads, python_version, torch_version,
+      packages, env_hash` ;
+    - `runs_metrics.csv`, au format long, de clé `(run_id, eval_split, subset, metric, level, step)` plus `value`.
+      `subset` ∈ {`all`, `hors_feries`} ; `level` = nom du niveau ou `agg` ; `step` = 1…48, ou `all` ;
+    - `runs_train_log.csv` pour les diagnostics de loss (`run_id, step, train_loss, grad_norm_preclip`) ;
+    - T7-CA5 amendé avec ces listes ;
+  - H18 et H19 généralisés à un nombre de niveaux quelconque (moyenne géométrique des niveaux ; cohérence pour tout
+    niveau non feuille). **NRMSE retiré** de H19 et de T4-CA4 (Q-v4-6). Nouveau T4-CA : toutes les métriques sur une
+    hiérarchie à **2 niveaux**. Cohérence avec NaN : calculée seulement aux horodatages où tous les enfants sont
+    observés (m6) ;
 - Critère de sortie : tests verts, smoke < 30 s, V1, V2, J-1 et J-7 scorés, diagnostic T11 **jugé** par l'utilisateur.
 
 ### C2' — Conception
@@ -143,7 +161,7 @@ Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
   - `/research Dimensionnement a priori et mélange de données de pré-entraînement pour un TSFM de 1 à 10 M : lois d'échelle publiées pour les séries temporelles (familles Toto, TimesFM, TTM, autres), ratios tokens/paramètres rapportés, choix d_model, couches et têtes à 1, 2, 4 et 8 M ; mélange de données réelles et synthétiques (KernelSynth, données synthétiques de Chronos, autres) et ratios publiés ; jeux réels énergie ouverts et licences (OPSD, Liander 2024, BuildingsBench, autres).`
   - `/research Synthèse en fiches de décision`, en **2 lots** (lot 1 : tokenisation et patch, normalisation, position,
     masque, attention temporelle et de groupe, plongement de niveau ; lot 2 : covariables, tête quantile, objectif,
-    pondération multi-tâches, dimensionnement, mélange de données) : une fiche par composant de la liste D (§5), au
+    pondération multi-tâches, **optimisation et budget d'entraînement** (V4-M16), dimensionnement, mélange de données) : une fiche par composant de la liste D (§5), au
     format V4-M4, à partir des notes de C0 et des 3 notes précédentes → `notes/conception-squelette.md`. La fiche
     « canal de covariables » fixe aussi le format des covariables du schéma 0.(x+1) (`issue_time`, millésimes).
 - Critère de sortie : fiches complètes ; `reviewer-programme` (au plus 2 tours) ; validation de l'utilisateur fiche par
@@ -155,7 +173,8 @@ Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
     option de C2' est un réglage de config ; backbone interchangeable avec une interface documentée ;
   - canal de covariables obligatoire (désactivable), disponibilité datée (V4-M2) ; schéma 0.(x+1) avec covariables ;
     **flux de covariables synthétiques** (V4-M9, Q-v4-1) tiré d'un `SeedSequence` dédié, ajouté après les flux
-    existants, avec un test « sorties de T1 identiques bit à bit, canal activé ou non » ;
+    existants, produisant le corpus **`D-cov`** (V4-M14, V4-M15), avec un test « D identique bit à bit, canal activé
+    ou non » ; validateur 0.(x+1) (V2bis) ;
   - tests : formes ; non-fuite par perturbation, tests (i) à (v) de V4-M2 sur le produit des options ; isolation des
     groupes (perturber un groupe ne change pas l'autre) ; causalité du masque causal ; décompte des paramètres égal
     au calcul analytique ; FLOPs par formule déclarée, vérifiés par un compteur ; aller-retour `save_pretrained` /
@@ -170,10 +189,12 @@ Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
     puis par niveau (P4 étendu, V4-M13), journal `runs.csv`, compatible `torchrun`/DDP ; tests V6 et V8 ;
   - référence à ≈ 2 M (Q-v4-3), budget visé ≈ 5 min CPU par run, LR fixé par la fiche C2' (aucun sweep : pas de
     sélection) ; seeds selon Q-v4-2 ; V4 lu sur val-A ;
+  - corpus (V4-M18) : référence sur D seul ; option « covariables activées » sur `D-cov` ; run séparé et court pour
+    le mélange de V8, sans métrique val ;
   - options : 1 seed chacune. Justification écrite (`methodo.md`, robustesse) : test de fonctionnement, jamais
     rapporté comme résultat. Non-divergence selon Q-v4-2 ; règle V4-M12 ;
   - rapport : réussi / échoué par critère, **aucune comparaison entre options** (V4-M1) ; val-B et test jamais lus ;
-  - le lot (≈ 1 h) dépasse 10 min : **accord explicite** de l'utilisateur avant lancement (`compute.md`).
+  - le lot (≈ 1 h ; **≈ 1,7 h au pire**, relances à LR/3 et instanciations à 4 et 8 M comprises) dépasse 10 min : **accord explicite** de l'utilisateur avant lancement (`compute.md`).
 - Critère de sortie : V4, V5, V6, V8.
 
 ### C5' — Livraison
@@ -185,19 +206,28 @@ Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
 
 ## 7. Budget et risques
 - **Calcul** : C1' < 10 min ; C2' aucun ; C3' < 10 min ; C4' ≈ 1 h (référence 3 seeds × 5 min ; options ≤ 8 × 1 seed ×
-  5 min ; DDP < 1 min) ; C5' aucun. **Total ≈ 1,5 h CPU** (contre ≈ 8,5 à 9,9 h en v3.7).
+  5 min ; DDP et V8 < 2 min), **≈ 1,7 h au pire** (relances à LR/3) ; C5' aucun. **Total ≈ 1,5 h CPU, ≈ 2,2 h au
+  pire** (contre ≈ 8,5 à 9,9 h en v3.7).
 - **Agents** : C2' ≈ 5 h ; les reviewers à chaque tâche.
 - **Risques**
   - R1 — La référence ne passe pas V4 (WQL relatif ≥ 1 à un niveau) : diagnostic (sous-entraînement, P8), puis
     `/programme réviser` ; les valeurs de C2' ne sont pas retouchées en silence.
   - R2 — Une option diverge : corrigée comme un bogue si c'en est un ; sinon règle V4-M12 (un nouvel essai à LR/3,
     puis étiquette « non vérifiée au LR de référence »).
-  - R3 — Le schéma canonique ne couvre pas un jeu réel de B : versionnement semver, évolutions compatibles en mineur.
+  - R3 — Le schéma canonique ne couvre pas un jeu réel de B : versionnement semver. **Politique écrite dans le
+    contrat** : avant 1.0, un passage 0.x → 0.(x+1) est **additif seulement** (les covariables vont dans une table
+    séparée) ; toute rupture fait passer la version majeure prévue à 1.0, annoncée à B.
   - R4 — Dérive du périmètre (options sans fin) : plafond d'options (Q-v4-3).
   - R5 — Corpus synthétique trop régulier ou dégénéré : générateur v2 et H10 sur deux seeds ; limite déclarée.
   - R6 — Licence : A est publié sous la licence de Q-v4-7 ; aucun poids tiers n'est inclus.
 
 ## 8. Relecture du plan
+- reviewer-programme, **tour 2** (dernier) : 6/100 (0 bloquant, 7 majeurs, 8 mineurs), À REVOIR. Points corrigés après
+  le tour 2, sans 3e relecture (maximum atteint) : N1 → V4-M14 (`D-cov`) ; N2 → V4-M15 (grille de millésimes) ; N3 →
+  V4-M16 (fiche optimisation) ; N4 → V4-M17 (30 min maintenu) ; N5 → format v1 de `runs.csv` et H18/H19 généralisés ;
+  N6 → V4-M18 ; N7 → V2bis et covariable obligatoire dans V7 ; m1 → V4-M19 ; m2 → V5 avec gradient avant clipping ;
+  m3 → budget au pire ≈ 1,7 h pour C4' ; m4 → D2 défini ; m5 → tolérances chiffrées ; m6 → cohérence avec NaN ;
+  m7 → CHANGELOG ; m8 → politique semver.
 - reviewer-programme, tour 1 : 0/100 (0 bloquant, 9 majeurs, 10 mineurs), À REVOIR. Corrigé en tour 2 : §10 ajouté
   (Q-v4-1 à Q-v4-10) ; disponibilité datée (`issue_time`) et tests de non-fuite élargis (V4-M2) ; décisions
   antérieures listées (V4-M9) ; schéma sans covariables en C1' (V4-M10) ; contrat pour jeux réels et `runs.csv`
@@ -209,7 +239,7 @@ Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
 ## 10. Points à trancher (un lot)
 | # | Question | Défaut proposé | Justification |
 |---|---|---|---|
-| Q-v4-1 | **Covariables synthétiques** pour tester le canal (C3'), et DR | Flux dédié, désactivé par défaut : (a) **calendrier** `known_future` (jours fériés, émis à l'avance) ; (b) **météo prévue** par millésime : à chaque origine, prévision de T_poste pour 48 pas = T réelle + erreur AR(1), d'écart-type croissant de 0,5 °C (h = 1) à 2 °C (h = 48), `issue_time` = origine − 1 h ; (c) **DR synthétique** : événements annoncés la veille à 18 h (`issue_time`), 2 par mois et par poste, réduction de 20 à 40 % des prises et du chauffage, 1 à 3 h, en tant que covariable `known_future` **et** effet dans la cible. Le corpus D de base reste inchangé (bit à bit) | Sans DR, le canal *flexibility-aware* ne serait testé sur aucun signal ; un oracle météo serait une fuite déguisée |
+| Q-v4-1 | **Covariables synthétiques** pour tester le canal (C3'), et DR | Flux dédié produisant **`D-cov`** (V4-M14) : (a) **calendrier** `known_future` (jours fériés, émis à l'avance) ; (b) **météo** : prévisions par millésimes sur une grille fixe (V4-M15) et température observée `past_only` avec 1 h de latence ; (c) **DR synthétique** : événements annoncés la veille à 18 h (`issue_time`), 2 par mois et par poste, réduction de 20 à 40 % des prises et du chauffage du bas, 1 à 3 h ; covariable `known_future` **et** effet dans la cible de `D-cov`, ré-agrégée exactement. **D reste inchangé bit à bit** | Sans DR, le canal *flexibility-aware* ne serait testé sur aucun signal ; un oracle météo serait une fuite déguisée |
 | Q-v4-2 | **Seeds et critères de V4 et V5** | V4 : référence sur **3 seeds**, critère réussi si **chaque** seed a un WQL relatif < 1 à chaque niveau (val-A). V5 : 1 seed par option ; réussi si aucun NaN ni Inf dans la loss et la norme du gradient, **et** loss d'entraînement moyenne sur les 10 derniers % du run < 0,9 × celle des 10 premiers % | Critères opérationnels, déclarés à l'avance |
 | Q-v4-3 | **Taille de référence et plafond d'options** | Référence ≈ 2 M ; préréglages de config 1, 2, 4 et 8 M (4 et 8 M : instanciation, forward et un pas seulement, sans entraînement CPU) ; **8 options au plus** en v0.1 | Tenir le budget et la gamme 1 à 10 M sans dérive |
 | Q-v4-4 | **Lecture de val-B et du test dans A** | Ni val-B ni le test ne sont lus par A (V4 sur val-A) ; la garde du test reste en place | Laisse val-B et le test intacts au cas où B réutiliserait le corpus D (Q-v4-9) |
@@ -218,6 +248,7 @@ Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
 | Q-v4-7 | **Licence de A et publication** | Code sous **Apache-2.0** ; aucun poids publié en v0.1 (rien d'entraîné à grande échelle) ; `push_to_hub` non utilisé, seul `save_pretrained` en local est testé | Compatible avec les licences des dépendances ; pas de dépendance à un hub |
 | Q-v4-8 | **Validation du dossier de conception** | Validation **par lot** (2 lots), avec possibilité de rejeter une fiche individuellement | Évite 12 allers-retours |
 | Q-v4-9 | **Le projet B réutilisera-t-il le corpus D et ses splits** (val-B, test) ? | Oui, possiblement : d'où Q-v4-4 | Décide ce que A peut lire |
+| Q-v4-11 | **Budget de C4' au pire** | Accord de principe pour ≈ 1,7 h au pire (relances à LR/3 comprises) ; l'accord formel reste demandé avant le lancement, avec une estimation mesurée | `compute.md` |
 | Q-v4-10 | **Covariables dans les ablations transférées à B** (C3 à C5 de v3.7) | Désactivées, comme en v3.7, sauf décision de B ; écrit dans la note de transfert | Conserver les conditions D des affirmations E6 à E10 |
 
 ## 9. Révisions
