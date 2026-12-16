@@ -1,6 +1,7 @@
 """Tests du générateur hiérarchique (spec c1-socle, T1-CA1 à T1-CA9)."""
 
 import time
+import warnings
 from datetime import date
 
 import numpy as np
@@ -15,7 +16,10 @@ from toyforecast.hier_data import (
     PEAK_HOURS,
     PEAK_MULT,
     PEAK_RATE,
+    SCALE_RANGE,
     USAGES,
+    _draw_events,
+    _generate,
     easter,
     make_hierarchy,
 )
@@ -42,6 +46,12 @@ def hd():
 @pytest.fixture(scope="module")
 def train(hd):
     return hd.index < TRAIN_END
+
+
+def _report(msg):
+    """Rend une valeur mesurée visible dans la sortie de ``pytest -q`` (« warnings summary »),
+    sans ``-s``. Commande : ``python -m pytest -q tests/test_hier_data.py``."""
+    warnings.warn(f"MESURE {msg}", UserWarning, stacklevel=2)
 
 
 def _rows(hd, usage):
@@ -131,7 +141,8 @@ def test_nondegenerate(hd, train):
         corr.append(np.corrcoef(ph, pl)[0, 1])
     corr = np.array(corr)
     frac_corr = (corr < 0.9).mean()
-    print(f"H10 corr(profils chauffage, éclairage) < 0.9 : {frac_corr:.3f} (max {corr.max():.3f})")
+    _report(f"H10 corr(profils chauffage, éclairage) < 0.9 : {frac_corr:.3f} "
+            f"(max {corr.max():.3f})")
     assert frac_corr >= 0.9
 
     bas = np.flatnonzero(hd.meta.level == "bas")
@@ -141,7 +152,7 @@ def test_nondegenerate(hd, train):
     ratio = daily[:, bas] / daily[:, par]
     cv = ratio.std(axis=0) / ratio.mean(axis=0)
     frac_cv = (cv > 0.10).mean()
-    print(f"H10 CV(enfant/parent) > 0.10 : {frac_cv:.3f} (min {cv.min():.3f})")
+    _report(f"H10 CV(enfant/parent) > 0.10 : {frac_cv:.3f} (min {cv.min():.3f})")
     assert frac_cv >= 0.9
 
 
@@ -177,10 +188,10 @@ def test_usages(hd, train):
     c_heat, c_light_t, c_heat_t = map(np.array, (c_heat, c_light_t, c_heat_t))
     frac = (c_heat > 0.5).mean()
     gap = np.abs(c_light_t - c_heat_t)
-    print(f"CA7 corr(chauffage, max(0,15-T)) > 0.5 : {frac:.3f} (min {c_heat.min():.3f}, "
+    _report(f"CA7 corr(chauffage, max(0,15-T)) > 0.5 : {frac:.3f} (min {c_heat.min():.3f}, "
           f"médiane {np.median(c_heat):.3f})")
-    print(f"CA7 corr(éclairage, T) médiane {np.median(c_light_t):.3f} ; corr(chauffage, T) médiane "
-          f"{np.median(c_heat_t):.3f} ; écart minimal {gap.min():.3f}")
+    _report(f"CA7 corr(éclairage, T) médiane {np.median(c_light_t):.3f} ; "
+            f"corr(chauffage, T) médiane {np.median(c_heat_t):.3f} ; écart minimal {gap.min():.3f}")
     assert frac >= 0.9
     # « différente » : écart de corrélation d'au moins 0,2 pour au moins 90 % des bâtiments
     assert (gap > 0.2).mean() >= 0.9
@@ -192,7 +203,7 @@ def test_events(hd):
     years = 72 * N_DAYS / 365.25
     for kind, rate in (("absence", ABSENCE_RATE), ("pic", PEAK_RATE)):
         emp = (ev.type == kind).sum() / years
-        print(f"CA8 taux empirique {kind} : {emp:.3f} /an/bâtiment (H9 : {rate})")
+        _report(f"CA8 taux empirique {kind} : {emp:.3f} /an/bâtiment (H9 : {rate})")
         assert 0.5 * rate <= emp <= 1.5 * rate
     ab, pk = ev[ev.type == "absence"], ev[ev.type == "pic"]
     full = ab[ab.end < hd.index[-1] + pd.Timedelta("30min")]
@@ -214,9 +225,63 @@ def test_events(hd):
     assert np.median(ratios) < 0.9
 
 
+def test_events_truncated_duration():
+    """duration_steps = end_step - start_step, y compris si tronqué en fin de période."""
+    n_steps = 10 * 48
+    ev = _draw_events(np.random.default_rng(5), 3000, n_steps, 10)
+    assert len(ev) > 0
+    assert (ev.end_step == np.minimum(ev.end_step, n_steps)).all()
+    assert (ev.duration_steps == ev.end_step - ev.start_step).all()
+    truncated = ev[ev.end_step == n_steps]
+    assert len(truncated) > 0
+    nominal_max = {"absence": ABSENCE_DAYS[1] * 48, "pic": PEAK_HOURS[1] * 2}
+    assert (truncated.duration_steps <= truncated.type.map(nominal_max)).all()
+    assert (truncated.duration_steps >= 1).all()
+    # chemin complet : le journal publié est cohérent avec ses dates, et un événement tronqué existe
+    hd = make_hierarchy(2, 40, "2025-05-01", 15, seed=11)
+    e = hd.events
+    assert ((e.end - e.start) / pd.Timedelta("30min") == e.duration_steps).all()
+    assert (e.end <= hd.index[-1] + pd.Timedelta("30min")).all()
+
+
+@pytest.fixture(scope="module")
+def clean():
+    """Même tirage que ``hd`` (seed 0), sans bruit : sert à vérifier les normalisations de P1."""
+    return _generate(N_POSTES, N_BAT, "2025-05-01", N_DAYS, 0, noise=False)
+
+
+def test_means_first_year(clean):
+    """P1 : avant bruit, la moyenne du bâtiment sur la première année (2025-05-01 -> 2026-04-30)
+    vaut son échelle (dans la plage de H2) et les parts des usages valent les parts de Dirichlet.
+    Après bruit (espérance 1), l'égalité n'est qu'en espérance : vérifiée avant bruit seulement."""
+    hd, pr = clean, clean.params
+    first = (hd.index >= "2025-05-01") & (hd.index < "2026-05-01")
+    assert first.sum() == 365 * 48
+    bat = hd.values[first][:, _bat_rows(hd)].mean(axis=0)
+    np.testing.assert_allclose(bat, pr.scale.to_numpy(), rtol=1e-12)
+    for prof, (lo, hi) in SCALE_RANGE.items():
+        m = bat[(pr.profile == prof).to_numpy()]
+        assert len(m) > 0 and (m >= lo - 1e-9).all() and (m <= hi + 1e-9).all()
+    assert {"residentiel", "tertiaire"} == set(pr.profile)
+    use = {u: hd.values[first][:, _rows(hd, u)].mean(axis=0) for u in USAGES}
+    three = use["chauffage"] + use["eclairage"] + use["prises"]
+    for u in ("chauffage", "eclairage", "prises"):
+        np.testing.assert_allclose(use[u] / three, pr[f"share_{u}"].to_numpy(), rtol=1e-10)
+    np.testing.assert_allclose(use["residu"] / bat, pr.r_res.to_numpy(), rtol=1e-10)
+    assert (pr.slope.between(0.5, 1.5)).all() and (pr.r_res.between(0.05, 0.15)).all()
+    shares = pr[["share_chauffage", "share_eclairage", "share_prises"]]
+    assert np.allclose(shares.sum(axis=1), 1.0)
+    # a_b règle la forme (pas la moyenne) : une pente plus forte donne plus de contraste
+    heat = hd.values[:, _rows(hd, "chauffage")]
+    cv = heat.std(axis=0) / heat.mean(axis=0)
+    assert np.corrcoef(pr.slope, cv)[0, 1] > 0
+    _report(f"P1 moyennes de bâtiments, première année, avant bruit : "
+            f"[{bat.min():.2f}, {bat.max():.2f}] kW")
+
+
 def test_timing():
     t0 = time.perf_counter()
     make_hierarchy(N_POSTES, N_BAT, "2025-05-01", N_DAYS, seed=0)
     dt = time.perf_counter() - t0
-    print(f"CA9 génération complète 12x6, 730 j : {dt:.2f} s")
+    _report(f"CA9 génération complète 12x6, 730 j : {dt:.2f} s")
     assert dt < 10.0

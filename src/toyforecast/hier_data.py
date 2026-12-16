@@ -12,17 +12,41 @@ Seuls ``values``, ``index``, ``S`` et les colonnes ``series_id``, ``level``, ``p
 est déterministe, mais il n'est pas une covariable de B), ``events`` et les colonnes ``profile`` et
 ``usage`` de ``meta``. Aucun modèle ne doit les lire.
 
-Interprétations retenues là où la spec laisse un choix (voir aussi le compte rendu de T1)
------------------------------------------------------------------------------------------
-- Chaque usage est une forme temporelle normalisée par sa moyenne sur toute la période, puis
-  multipliée par ``part * (1 - r_res) * échelle`` (échelle = moyenne annuelle visée du bâtiment).
-  Pour le chauffage, la normalisation est faite avec la pente de référence a = 1 : la pente
-  relative a_b module donc l'amplitude.
-- Bruit lognormal ``exp(sigma z - sigma^2 / 2)`` (d'espérance 1), sur les 3 usages et le résidu.
-- Résidu : AR(1) journalier lognormal (phi = 0,7, écart-type stationnaire 0,3 en log), valeurs
-  non données par la spec, à valider.
-- Constantes non fixées par la spec : base du chauffage 0,25 degC-équivalent, base des prises 0,3
-  (plateau 1), occupation résidentielle de 6 h à 23 h, jours fériés traités comme des dimanches.
+Constantes (toutes déclarées dans la spec, H2 à H9, décisions P1 à P4)
+-------------------------------------------------------------------
+- Échelle du bâtiment (moyenne sur la première année) : résidentiel U(10, 40) kW, tertiaire
+  U(20, 80) kW ; parts des usages ~ Dirichlet(2, 2, 2) ; part du résidu U(0,05 ; 0,15).
+- Chauffage : (0,25 + a_b * max(0, 15 - T_poste)) * f_occ, avec a_b ~ U(0,5 ; 1,5) et f_occ = 1 en
+  période occupée, 0,6 sinon (résidentiel : occupé de 6 h à 23 h ; tertiaire : heures ouvrées 8 h à
+  18 h, jours ouvrés). a_b règle la *forme* : le chauffage est renormalisé (P1).
+- Éclairage : durée du jour L = 12 - 4 cos(2 pi (jour - 354) / 365,25) h (8 h en décembre, 16 h
+  en juin), lever et coucher symétriques autour de 13 h. Résidentiel : de 6 h 30 à 8 h tant qu'il
+  fait nuit, et du coucher du soleil à 23 h, si occupé. Tertiaire : heures ouvrées 8 h à 18 h,
+  sans condition « sombre », intensité (1 - L/24) (P2).
+- Prises/process : base 0,3 + profil. Résidentiel :
+  0,4 exp(-(h - 8)^2 / 4) + 0,8 exp(-(h - 19,5)^2 / 6),
+  week-end et fériés x1,15. Tertiaire : plateau de valeur 1 de 8 h à 18 h, x0,3 le week-end et les
+  jours fériés (le facteur ne porte que sur le plateau, pas sur la base). Un jour férié est
+  un dimanche.
+- Résidu : AR(1) journalier lognormal exp(x - 0,3^2 / 2), phi = 0,7, écart-type stationnaire
+  0,3 (log).
+- Bruit : lognormal iid d'espérance 1, exp(sigma z - sigma^2 / 2), sigma = 0,10, sur les 3
+  sous-compteurs et sur le résidu, par pas.
+- Température : 12 - 8 cos(2 pi (jour - 14) / 365,25) (minimum le 15 janvier), cycle journalier
+  -4 cos(2 pi (h - 5) / 24), AR(1) commun (phi = 0,998, sd 3) et AR(1) local par poste
+  (phi = 0,99, sd 1).
+- Événements : absences (2 par an, U{1..5} jours, occupation nulle) et pics (6 par an, U{2..8} h,
+  multiplicateur U(1,3 ; 2,0) sur les prises/process ; en cas de chevauchement, le plus grand
+  multiplicateur s'applique).
+
+Normalisation (P1). Toutes les moyennes (H2, H4, H5) sont calculées sur la **première année**
+(``FIRST_YEAR_DAYS`` jours : 2025-05-01 -> 2026-04-30 pour le défaut ; toute la période si elle
+est plus courte), jamais sur val ni test. Chaque forme (chauffage, éclairage, prises, résidu),
+événements inclus, est divisée par sa moyenne sur la première année, puis multipliée par
+part * (1 - r_res) * échelle (résidu : r_res * échelle). Avant bruit, la moyenne du bâtiment sur
+la première année vaut donc exactement son échelle, et les parts des usages valent les parts de
+Dirichlet. Après bruit (espérance 1), ces moyennes ne sont exactes qu'en espérance : la
+vérification exacte se fait avant bruit (``_generate(..., noise=False)``).
 """
 
 from __future__ import annotations
@@ -41,16 +65,16 @@ PROFILES = ("residentiel", "tertiaire")
 MODEL_FIELDS = ("values", "index", "S")
 MODEL_META_COLUMNS = ("series_id", "level", "parent", "poste")
 
-# Paramètres du générateur (spec H2 à H9 ; les valeurs marquées (*) ne sont pas fixées par la spec).
+# Paramètres du générateur (spec H2 à H9, toutes déclarées).
 SCALE_RANGE = {"residentiel": (10.0, 40.0), "tertiaire": (20.0, 80.0)}  # kW moyens annuels (H2)
 HEAT_THRESHOLD = 15.0  # degC (H3)
-HEAT_BASE = 0.25  # (*) base faible du chauffage, en degC-équivalent
+HEAT_BASE = 0.25  # base faible du chauffage, en degC-équivalent
 HEAT_UNOCC = 0.6  # facteur hors occupation (H3)
-PLUG_BASE = 0.3  # (*) base continue des prises/process (plateau tertiaire = 1)
+PLUG_BASE = 0.3  # base continue des prises/process (plateau tertiaire = 1)
 WEEKEND_RES = 1.15  # H3
 WEEKEND_TER = 0.3  # H3
 RESID_FRAC = (0.05, 0.15)  # H5
-RESID_PHI, RESID_SD = 0.7, 0.3  # (*) AR(1) journalier du résidu (log)
+RESID_PHI, RESID_SD = 0.7, 0.3  # H5 (P3) : AR(1) journalier du résidu (log)
 NOISE_SIGMA = 0.10  # H7
 TEMP_MEAN, TEMP_ANN_AMP, TEMP_DAY_AMP = 12.0, 8.0, 4.0  # H6
 TEMP_COMMON_PHI, TEMP_COMMON_SD = 0.998, 3.0  # H6
@@ -58,6 +82,7 @@ TEMP_LOCAL_PHI, TEMP_LOCAL_SD = 0.99, 1.0  # H6
 ABSENCE_RATE, ABSENCE_DAYS = 2.0, (1, 5)  # par an ; durée U{1..5} jours (H9)
 PEAK_RATE, PEAK_HOURS, PEAK_MULT = 6.0, (2, 8), (1.3, 2.0)  # par an ; U{2..8} h ; U(1,3 ; 2,0) (H9)
 DAYS_PER_YEAR = 365.25
+FIRST_YEAR_DAYS = 365  # normalisation sur la première année (2025-05-01 -> 2026-04-30), P1
 
 
 @dataclass
@@ -70,6 +95,8 @@ class HierData:
       pour un poste ; ``usage`` vaut "" hors niveau bas ; ``profile`` vaut "mixte" pour un poste).
     - ``temperature`` : float64 [T, n_postes] ; ``holidays`` : DatetimeIndex des jours fériés de la
       période ; ``events`` : journal des absences et pics (non exposé aux modèles).
+    - ``params`` : tirages par bâtiment (``profile, scale, slope, r_res, share_chauffage,
+      share_eclairage, share_prises``), pour le diagnostic et les tests (non exposé aux modèles).
     """
 
     values: np.ndarray
@@ -79,6 +106,7 @@ class HierData:
     temperature: np.ndarray
     holidays: pd.DatetimeIndex
     events: pd.DataFrame
+    params: pd.DataFrame | None = None
 
 
 def easter(year: int) -> date:
@@ -148,8 +176,9 @@ def _draw_events(rng, n_bat, n_steps, n_days, steps_per_day=STEPS_PER_DAY):
         rows.append(pd.DataFrame({"bat": bld, "type": kind, "start_step": start,
                                   "duration_steps": dur, "multiplier": mult}))
     ev = pd.concat(rows, ignore_index=True)
-    # fin tronquée à la fin de la période
+    # fin tronquée à la fin de la période ; duration_steps = end_step - start_step (durée effective)
     ev["end_step"] = np.minimum(ev["start_step"] + ev["duration_steps"], n_steps)
+    ev["duration_steps"] = ev["end_step"] - ev["start_step"]
     return ev.sort_values(["type", "bat", "start_step"], kind="stable").reset_index(drop=True)
 
 
@@ -161,6 +190,12 @@ def make_hierarchy(
     seed: int = 0,
 ) -> HierData:
     """Génère la hiérarchie poste -> bâtiment -> bas (H1 à H9), vectorisée sur le temps."""
+    return _generate(n_postes, n_batiments, start, n_days, seed, noise=True)
+
+
+def _generate(n_postes, n_batiments, start, n_days, seed, noise: bool) -> HierData:
+    """Cœur du générateur. ``noise=False`` rend les valeurs avant bruit (vérifications de P1) ;
+    le bruit est tiré en dernier, donc les autres tirages sont identiques à ``noise=True``."""
     P, nb = int(n_postes), int(n_batiments)
     B = P * nb
     n_bas = B * 4
@@ -213,10 +248,16 @@ def make_hierarchy(
     occ_ter = ((hour >= 8.0) & (hour < 18.0) & ~off_day)[:, None]
     occ = np.where(is_tert[None, :], occ_ter, occ_res) & present
 
-    # --- Chauffage (H3) ---
+    # Première année : toutes les moyennes de normalisation (P1) y sont calculées.
+    first = np.asarray(index < index[0] + pd.Timedelta(days=FIRST_YEAR_DAYS))
+
+    def unit_mean(x):
+        """Divise chaque colonne par sa moyenne sur la première année."""
+        return x / x[first].mean(axis=0)
+
+    # --- Chauffage (H3, P1) : (base + a_b max(0, 15 - T)) * f_occ, renormalisé ---
     f_occ = HEAT_UNOCC + (1.0 - HEAT_UNOCC) * occ
-    cold = np.maximum(0.0, HEAT_THRESHOLD - t_bld) * f_occ
-    heat = (slope * cold + HEAT_BASE) / (cold.mean(axis=0) + HEAT_BASE)
+    heat = unit_mean((HEAT_BASE + slope * np.maximum(0.0, HEAT_THRESHOLD - t_bld)) * f_occ)
 
     # --- Éclairage (H3) : durée du jour sinusoïdale, lever/coucher symétriques autour de 13 h ---
     # 8 h en décembre, 16 h en juin
@@ -229,7 +270,7 @@ def make_hierarchy(
     light_ter = light_ter * (1.0 - day_len / 24.0)
     light = np.where(is_tert[None, :], light_ter[:, None], light_res[:, None].astype(float))
     light = light * present
-    light = light / light.mean(axis=0)
+    light = unit_mean(light)
 
     # --- Prises / process (H3) ---
     daily_res = 0.4 * np.exp(-((hour - 8.0) ** 2) / 4.0) + 0.8 * np.exp(-((hour - 19.5) ** 2) / 6.0)
@@ -237,11 +278,11 @@ def make_hierarchy(
     prof_ter = ((hour >= 8.0) & (hour < 18.0)) * np.where(off_day, WEEKEND_TER, 1.0)
     plug = PLUG_BASE + np.where(is_tert[None, :], prof_ter[:, None], prof_res[:, None]) * present
     plug = plug * peak
-    plug = plug / plug.mean(axis=0)
+    plug = unit_mean(plug)
 
     # --- Résidu (H5) : AR(1) journalier lognormal propre ---
     xd = _ar1(rng, n_days, np.full(B, RESID_PHI), np.full(B, RESID_SD))
-    resid = np.repeat(np.exp(xd - RESID_SD**2 / 2.0), STEPS_PER_DAY, axis=0)
+    resid = unit_mean(np.repeat(np.exp(xd - RESID_SD**2 / 2.0), STEPS_PER_DAY, axis=0))
 
     # --- Assemblage des sous-compteurs, bruit (H7) ---
     bas = np.stack(
@@ -253,7 +294,8 @@ def make_hierarchy(
         ],
         axis=2,
     )  # [T, B, 4]
-    bas *= np.exp(NOISE_SIGMA * rng.standard_normal(bas.shape) - NOISE_SIGMA**2 / 2.0)
+    if noise:
+        bas *= np.exp(NOISE_SIGMA * rng.standard_normal(bas.shape) - NOISE_SIGMA**2 / 2.0)
     bld_vals = bas.sum(axis=2)
     poste_vals = bld_vals.reshape(T, P, nb).sum(axis=2)
     values = np.concatenate([poste_vals, bld_vals, bas.reshape(T, n_bas)], axis=1)
@@ -285,5 +327,10 @@ def make_hierarchy(
         end=index[0] + pd.to_timedelta(ev["end_step"].to_numpy() * 30, unit="min"),  # fin exclue
     )[["series_id", "poste", "type", "start", "end", "duration_steps", "multiplier"]]
 
+    params = pd.DataFrame({
+        "series_id": ids_b, "profile": prof_name, "scale": scale, "slope": slope, "r_res": r_res,
+        "share_chauffage": shares[:, 0], "share_eclairage": shares[:, 1],
+        "share_prises": shares[:, 2],
+    })
     return HierData(values=values, index=index, S=S, meta=meta, temperature=temperature,
-                    holidays=holidays, events=events)
+                    holidays=holidays, events=events, params=params)
