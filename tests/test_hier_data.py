@@ -741,11 +741,12 @@ def test_properties_share_dispersion(clean, record_property):
 
 def test_resolve_peaks_by_hand():
     """Règle causale pic/absence sur un journal construit à la main (bâtiment 0 : absences
-    [140, 160) puis [100, 120), dans cet ordre ; bâtiment 1 : aucune absence)."""
+    [100, 120) puis [140, 160), dans cet ordre : l'ancienne logique « dernière absence écrite »
+    tronquerait le premier pic à 140 au lieu de 100 ; bâtiment 1 : aucune absence)."""
     cols = ["bat", "type", "start_step", "end_step", "multiplier"]
     ev = pd.DataFrame([
-        (0, "absence", 140, 160, np.nan),
         (0, "absence", 100, 120, np.nan),
+        (0, "absence", 140, 160, np.nan),
         (0, "pic", 50, 200, 1.5),    # chevauche les deux absences : tronqué à 100
         (0, "pic", 105, 130, 1.4),   # commence pendant l'absence [100, 120) : supprimé
         (0, "pic", 10, 90, 1.6),     # ne chevauche rien : inchangé
