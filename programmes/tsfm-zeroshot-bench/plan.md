@@ -1,9 +1,10 @@
 # Programme : Benchmark zero-shot des modèles de fondation (TSFM) pour la prévision énergétique locale
 
-- Slug : `tsfm-zeroshot-bench` · Statut : brouillon (v1, après relecture tour 1)
-- Créé le : 2026-12-15 · Dernière mise à jour : 2026-12-15
+- Slug : `tsfm-zeroshot-bench` · Statut : brouillon (v2, compléments H1, H2, H7 et météo)
+- Créé le : 2026-12-15 · Dernière mise à jour : 2026-12-16
 - Demande d'origine : annexe A (mission, recopiée telle quelle) ; annexe B (corrections et réponses de l'utilisateur,
-  2e message) ; annexe C (proposition de configuration `.claude/` du nouveau dépôt, à valider)
+  2e message) ; annexe C (proposition de configuration `.claude/` du nouveau dépôt, à valider) ; annexe D (sources de
+  données et documents de référence, 3e message)
 
 ## 1. Objectif et livrables
 
@@ -58,7 +59,7 @@ Toutes acceptées par l'utilisateur le 2026-12-15 (annexe B), avec deux précisi
 |---|---|---|---|
 | M1 | Attribuer l'écart à l'architecture à partir d'un benchmark de systèmes pré-entraînés (niveau B) est confondu (données, taille, budget, tokenisation). | Q2 découpée : Q2a taille intra-famille formulée « dans la famille F… » (les tokens et le calcul d'entraînement varient avec la taille) ; Q2b covariables et multivarié = activation d'une entrée à poids fixés, comparaison contrôlée sur un seul facteur à l'inférence, affirmation limitée à « fournir X à M… », rien sur le mécanisme interne ; Q2c architecture = description, sans causalité. Question causale renvoyée à `tsfm-tiny-archi`. | acceptée |
 | M2 | Comparer les scores « vu » / « non vu » confond contamination et difficulté du dataset. | (i) skill scores relatifs au naïf ; (ii) contrôle temporel intra-dataset : origines avant / après la date de coupure du corpus du modèle, quand la période du dataset la chevauche ; (iii) on rapporte un **risque**, pas un biais démontré. | acceptée |
-| M3 | Point de contrôle OPSD « à ±1 point, protocole identique » sans description du protocole d'origine. | Récupérer le script ou la config d'origine. À défaut : contrôle **indicatif** (écart et causes candidates présentés), pas critère d'acceptation. | acceptée ; **protocole non fourni à ce jour → contrôle indicatif** (H1) |
+| M3 | Point de contrôle OPSD « à ±1 point, protocole identique » sans description du protocole d'origine. | Récupérer le script ou la config d'origine. À défaut : contrôle **indicatif** (écart et causes candidates présentés), pas critère d'acceptation. | acceptée ; script d'origine introuvable → **protocole reconstruit `opsd_checkpoint_v0` déclaré comme référence**, contrôle indicatif (H1, annexe D) |
 | M4 | Baselines entraînées + holdout saisonnier : risque de fuite si des données d'entraînement suivent un bloc de test. | Par dataset : train puis val strictement avant **tous** les blocs de test ; holdout saisonnier à l'intérieur de la période de test (≈ 2 ans de données requis) ; hyperparamètres sur val ; budget d'entraînement déclaré. | acceptée (les datasets d'un an n'ont pas de holdout saisonnier pour les baselines entraînées) |
 | M5 | Friedman/Nemenyi sur des tâches non indépendantes (pseudo-réplication) ; Nemenyi peu puissant avec ~30 modèles. | Blocs du classement global = datasets (ou dataset × horizon), N déclaré ; bootstrap hiérarchique (séries dans dataset) ; DM avec correction HLN et Holm ; variance due à la graine d'échantillonnage rapportée à part. | acceptée, **avec précision** : avec 6 à 10 blocs, la faible puissance du Friedman global est **déclarée** dans le rapport, et les résultats **par dataset** sont donnés systématiquement en plus du classement global. |
 | M6 | Explosion combinatoire de la grille, sans échéance. | Matrice de tâches en niveaux. **Niveau 1** (complet) : tous les modèles × datasets du noyau × 24 h × individuel et un agrégat × univarié × holdout saisonnier. **Niveau 2** : balayage de contexte, régimes de covariables, horizons court et long, autres agrégats, sur un sous-ensemble déclaré. Cellules absentes documentées. | acceptée |
@@ -80,7 +81,7 @@ Réutilisés par `/spec` : ne pas reposer ces questions.
 | Origines | Rolling origin, stride 24 h, sur une période de test fixée par dataset ; holdout saisonnier (au moins hiver / été / mi-saison) en plus du split temporel simple ; aucune donnée de la période de test dans un contexte avant son origine | utilisateur (§5) |
 | Splits des baselines entraînées | Train puis val strictement avant tous les blocs de test ; holdout saisonnier dans la période de test | M4 |
 | Agrégation spatiale | Série individuelle et agrégats (somme de N séries, plusieurs N) quand le dataset s'y prête | utilisateur (§5) |
-| Régimes de covariables | 0 univarié (tous) ; 1 calendaires ; 2 météo observée sur l'horizon = **oracle déclaré** (dérogation explicite à la règle « aucune fuite », borne supérieure ; exclu des affirmations « domine » et Pareto, proposé Q-G0-3) et NWP réellement émise avant l'origine si disponible ; 3 DR (EXPESIGNO), covariable future connue **seulement si l'alerte a été émise avant l'origine**, sinon oracle déclaré (H2). Régimes 1–3 seulement pour les modèles qui les supportent nativement ; encodage commun autant que l'API le permet, écarts documentés | utilisateur (§5) |
+| Régimes de covariables | 0 univarié (tous) ; 1 calendaires ; 2 météo observée sur l'horizon = **oracle déclaré** (dérogation explicite à la règle « aucune fuite », borne supérieure ; exclu des affirmations « domine » et Pareto, proposé Q-G0-3) et NWP réellement émise avant l'origine : pour EXPESIGNO (Grenoble), ECMWF run 00z de J−1, échéances 24–47, pour une origine à J 00:00 locale (couvre J 00–23 UTC ; décalage de 1 à 2 h en bord de journée **déclaré**) ; 3 DR (EXPESIGNO), covariable future connue **seulement si l'alerte a été émise avant l'origine** : alertes émises à J−1 19:00–19:30, donc utilisables pour une origine ≥ J−1 19:30 (en particulier J 00:00 locale), oracle pour une origine antérieure (H7 levé). Groupe Contrôle (aucune alerte reçue) = **test placebo** de la covariable DR. Régimes 1–3 seulement pour les modèles qui les supportent nativement ; encodage commun autant que l'API le permet, écarts documentés | utilisateur (§5) |
 | Prévision ponctuelle | Quantile 0,5 pour tous ; moyenne des échantillons en sensibilité | M10 |
 | Quantiles communs | 0,1 … 0,9 | utilisateur (§5) |
 | Réglages d'inférence | Tableau par modèle, figé au Gate 0 (C2 pour Chronos-2), déclaré et écrit dans les métadonnées Parquet. Points déjà connus (`notes/tsfm-fiches-modeles-B.md`) : Chronos-2/3 **`cross_learning=False`** en régime univarié (Chronos-3 l'active par défaut ; Chronos-2 fusionne tout le batch sinon) ; TimesFM-3 `use_symmetric_averaging`, `make_positive` ; padding Toto au multiple de 32 (test) ; rollout TiRex ; nombre d'échantillons des modèles génératifs (Chronos-1, Sundial, Lag-Llama, Moirai 1.1) | relecture, dépôt |
@@ -119,13 +120,13 @@ Réutilisés par `/spec` : ne pas reposer ces questions.
 
 | # | Point | Défaut appliqué | Conséquence si non levé |
 |---|---|---|---|
-| H1 | Protocole OPSD d'origine (script ou : foyers, colonne, résolution, NRMSE, version Chronos-2, origines) | Contrôle indicatif (M3) | Gate 1 sans critère d'acceptation chiffré sur OPSD ; seuls les tests verts et la présentation de l'écart comptent |
-| H2 | EXPESIGNO : emplacement, format, copie possible sur Jean Zay ; ELECTER : emplacement et accord | Pipeline sans ELECTER (accepté) ; EXPESIGNO **non disponible** tant que l'emplacement n'est pas donné | **Bloquant pour le volet EXPESIGNO de C2** (tracer bullet) et pour toute la piste DR. Ce conteneur cloud n'a pas accès aux données internes |
+| H1 | Protocole OPSD d'origine | **Levé en partie** : protocole reconstruit `refs/opsd_checkpoint_v0.md` déclaré (6 foyers résidentiels, horaire, 80/20 par foyer, origines 00:00 Europe/Berlin, NRMSE poolé par foyer / moyenne, médiane sur 6 foyers, `cross_learning=False`). Reste ouvert : **cible du contrôle `grid_import` (charge nette d'autoconsommation pour les foyers PV) ou consommation** — défaut `grid_import` | Contrôle indicatif (M3) ; l'écart à 75,6 % est présenté avec ses causes candidates (protocole §7) |
+| H2 | Accès aux données | OPSD : dépôt privé `erwanc67/tsfm-energy-data` (lecture seule, intégrité SHA256SUMS vérifiée avant usage). EXPESIGNO : **utilisable seulement après l'accord du responsable des données (GAEL)** ; d'ici là, harness testé sur OPSD et sur des **données synthétiques au format EXPESIGNO** (format décrit dans `NOTES_expesigno.md`). ELECTER : pipeline sans (accepté). Copie sur Jean Zay : à confirmer avec l'accord GAEL | Volet EXPESIGNO de C2 et piste DR **en attente de l'accord GAEL** ; aucune donnée EXPESIGNO copiée dans un autre dépôt, un log ou un rapport partageable |
 | H3 | Budget GPU alloué à la mission | 1 500 h H100 | L'estimation du Gate 1 est comparée à ce plafond |
 | H4 | Échéance | Pas d'échéance dure | Aucun ordre de coupe déclenché par le calendrier |
 | H5 | Définition du NRMSE (moyenne de la cible sur la fenêtre de test ; version étendue) | Défaut du §5 de la mission | À valider au Gate 0 (fiche « métriques » de C0) |
 | H6 | Stockage des prévisions brutes Parquet (hors dépôt ; emplacement local et Jean Zay) | Hors dépôt, emplacement à fixer | Le livrable 4 et la définition du « terminé » en dépendent ; à trancher avant C1 (Q-G0-7) |
-| H7 | Horodatage d'émission des alertes DR EXPESIGNO et délai alerte → événement | Inconnu | Sans lui, le régime DR est un oracle déclaré (E7-DR) |
+| H7 | Horodatage d'émission des alertes DR | **Levé** : SMS à J−1 19:00–19:30 ; 27 alertes (21 orange 18:00–20:00, 6 vertes 12:00–15:00, jours ouvrés) ; seul le groupe Engagement les a reçues | Origine J 00:00 locale : covariable ex ante ; origine < J−1 19:30 : oracle |
 
 ## 5. Matrice de preuves
 
@@ -137,13 +138,14 @@ mécanisme interne ni sur d'autres modèles.
 |---|---|---|---|---|---|
 | E1 | « Le roster et les datasets retenus, leurs licences et leurs capacités sont ceux de `docs/phase0_inventory.md`. » | L (sources primaires) | C0 | à faire | — |
 | E2 | « Le risque de contamination du couple (M, D) est `vu` / `non vu` / `inconnu` d'après la documentation du corpus de M. » | L | C0 (tableau), mis à jour en C4 | à faire | — |
-| E3 | « Avec le harness, Chronos-2 zero-shot sur OPSD (168 h → 24 h) obtient un NRMSE médian de X, à comparer aux 75,6 % antérieurs. » Indicatif tant que H1 n'est pas levé. | B | C2 | à faire | — |
+| E3 | « Avec le protocole déclaré `opsd_checkpoint_v0`, Chronos-2 zero-shot sur OPSD (168 h → 24 h) obtient un NRMSE médian de X sur 6 foyers, à comparer, à titre indicatif, aux 75,6 % antérieurs. » | B | C2 | à faire | — |
 | E4 | « Le modèle M obtient un skill de X [IC 95 %] relatif au seasonal naive journalier sur la tâche T. » | B | C4, C5 | à faire | — |
 | E5 | « Sur la tâche T (ou le dataset D), M domine M' » au sens du critère du §4. Classement global : Friedman + Nemenyi sur datasets, puissance déclarée. | B | C5 | à faire | — |
 | E6 | « Dans la famille F (Chronos-3, Toto 2.0), l'erreur passe de X à Y entre les tailles a et b, pour un coût d'inférence de … » (pas d'effet causal de la taille seule : tokens et calcul d'entraînement varient). | B (intra-famille) | C4, C5 | à faire | — |
 | E7a | « Fournir à M les covariables calendaires change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
 | E7b | « Fournir à M la météo observée sur l'horizon (oracle, non disponible en opération) change son erreur de X % [IC] sur T ; fournir la NWP émise avant l'origine la change de Y % [IC]. » | B-intra | C4, C5 | à faire | — |
-| E7c | « Fournir à M les alertes DR émises avant l'origine change son erreur, sur les fenêtres DR de T, de X % [IC] (n événements). » Exploratoire si n est trop faible (compté en C0). Oracle déclaré si H7 n'est pas levé. | B-intra | C4, C5 | à faire | — |
+| E7c | « Pour les foyers du groupe Engagement, fournir à M les alertes DR émises avant l'origine (origine J 00:00 locale) change son erreur, sur les fenêtres DR de T, de X % [IC] (n événements). » Exploratoire si n est trop faible (compté en C0 sur 27 alertes). Conditionné à l'accord GAEL (H2). | B-intra | C4, C5 | à faire | — |
+| E7c-placebo | « Pour les foyers du groupe Contrôle (aucune alerte reçue), fournir les mêmes dates d'alerte ne change pas l'erreur de M » : critère fixé à l'avance = IC 95 % de l'effet qui contient 0, et effet Engagement − Contrôle [IC] rapporté. Un effet placebo non nul signale que la covariable capte autre chose que la réaction à l'alerte (jours PP1/PP2 de RTE, liés à la météo et au réseau). | B-intra | C4, C5 | à faire | — |
 | E8 | « Fournir à M un contexte multivarié (groupe de séries) change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
 | E9 | « Regroupés par famille d'architecture, les systèmes se classent ainsi … » (descriptif ; nombre de systèmes par famille donné ; aucun test entre familles ; aucune conclusion au niveau « famille »). | B | C5 | à faire | — |
 | E10 | « Le classement probabiliste (CRPS/WQL) concorde / diverge du classement ponctuel » : tau de Kendall [IC bootstrap], critère fixé au Gate 0 ; calibration (couverture 80 % et 90 %). | B | C5 | à faire | — |
@@ -156,7 +158,7 @@ mécanisme interne ni sur d'autres modèles.
 |---|---|---|---|---|---|---|
 | C0 | Phase 0 : roster, datasets (dont source Liander), tableau de contamination, socle, définitions de métriques → **Gate 0** | — | /research ×5, consolidation dans `docs/phase0_inventory.md` | ≈ 3 à 5 h d'agents, aucun calcul | Rapport complet ; chaque fait sourcé ou « à vérifier » ; questions du Gate 0 posées ; validation de l'utilisateur | à faire |
 | C1 | Dépôt `tsfm-energy-bench` créé avec la configuration `.claude/` validée (annexe C) | C0 (Gate 0), annexe C validée | création par l'utilisateur, /spec, /pipeline | ≈ 1 h, aucun calcul | Dépôt créé par l'utilisateur ; config copiée et adaptée ; hook git testé ; tests du squelette verts | à faire |
-| C2 | Phase 1, tracer bullet : harness de bout en bout validé (ou écart OPSD expliqué) → **Gate 1** | C1 ; H2 pour EXPESIGNO | /spec, /pipeline, /analyse | CPU local ; Chronos-2 et un decoder-only sur OPSD et EXPESIGNO, 1 tâche ; < 10 min par run sinon accord | Tests verts ; toutes les métriques et les tests statistiques produits ; une figure ; E3 rapporté ; budget GPU de C3–C4 estimé | à faire |
+| C2 | Phase 1, tracer bullet : harness de bout en bout validé (ou écart OPSD expliqué) → **Gate 1** | C1 ; accord GAEL pour EXPESIGNO réel | /spec, /pipeline, /analyse | CPU local ; Chronos-2 et un decoder-only sur OPSD et sur EXPESIGNO synthétique (réel après accord GAEL), 1 tâche ; < 10 min par run sinon accord | Tests verts ; toutes les métriques et les tests statistiques produits ; une figure ; E3 rapporté ; budget GPU de C3–C4 estimé | à faire |
 | C3 | Phase 2a : tous les adaptateurs (modèles et datasets validés) passent la mini-tâche → **Gate 2** | C2 (Gate 1) | /spec par famille ou lot, /pipeline | CPU local + quelques heures GPU de test (< 2 % du plafond) | Chaque adaptateur passe le test de cohérence sur la mini-tâche ou a une raison d'absence écrite ; scripts SLURM générés et testés sur un job court | à faire |
 | C4 | Phase 2b : campagne Jean Zay (niveau 1 puis niveau 2 selon le budget) | C3 (Gate 2), accord sur le budget | /spec (config de campagne), /pipeline (exécution) | ≤ plafond GPU (H3), estimation validée au Gate 1 et revue au Gate 2 | Toutes les cellules du niveau 1 présentes ou documentées ; prévisions brutes et métriques en Parquet avec métadonnées | à faire |
 | C5 | Phase 3 : analyse et rapport | C4 | /analyse, /spec (script de figures), /pipeline | CPU (recalcul des métriques) | `docs/benchmark_report.md` ; figures regénérées par un script unique ; E4 à E12 statués ; définition du « terminé » (mission §8) remplie | à faire |
@@ -205,12 +207,21 @@ mécanisme interne ni sur d'autres modèles.
 - Décision attendue : le harness est validé de bout en bout, ou l'écart au point de contrôle est expliqué → Gate 1.
 - Inputs pré-rédigés :
   - `/spec` :
-    - 2 modèles (Chronos-2 et le decoder-only choisi au Gate 0) × 2 datasets (OPSD, EXPESIGNO si H2 levé) × 1 tâche (24 h, contexte 168 h, univarié, séries individuelles) ;
+    - 2 modèles (Chronos-2 et le decoder-only choisi au Gate 0) × 2 datasets (OPSD ; EXPESIGNO **synthétique au format
+      EXPESIGNO** tant que l'accord GAEL n'est pas obtenu, réel ensuite) × 1 tâche (24 h, contexte 168 h, univarié, séries
+      individuelles) ;
+    - données lues depuis `tsfm-energy-data` après vérification SHA256SUMS ; aucune donnée EXPESIGNO dans un dépôt, un log,
+      une figure ou un rapport partageable ;
+    - adaptateur EXPESIGNO : heure locale sans fuseau (convention fin d'intervalle à vérifier), jours de changement d'heure
+      à 46 et 48 pas, sentinelle 2^21 − 1 → NaN, colonne vide, trous de l'index, 8 foyers exclus par le working paper
+      (non marqués dans le fichier) : règles explicites et testées, sur les données synthétiques qui reproduisent ces cas ;
     - adaptateurs de données OPSD et EXPESIGNO conformes au schéma canonique, avec règles documentées et testées pour trous, changements d'heure, doublons, valeurs négatives, aberrations ; aucune imputation silencieuse ; taux de manquants par série ;
     - baselines seasonal naive journalier et hebdomadaire au minimum ;
     - toutes les métriques du §4 et les statistiques (bootstrap hiérarchique, DM-HLN + Holm, Friedman/Nemenyi même si N est trop petit, signalé) ;
     - stockage Parquet une ligne par (modèle, tâche, série, origine) avec versions ; recalcul des métriques sans relancer les modèles ;
-    - reproduction du protocole OPSD d'origine si H1 est levé ; sinon protocole du harness + présentation de l'écart ;
+    - protocole OPSD = `refs/opsd_checkpoint_v0.md` (cible `grid_import` sauf décision contraire ; T-cons en tâche distincte ;
+      sensibilités §6 du protocole ; dernière version 2.x de `chronos-forecasting` en sensibilité si possible) ; écart à
+      75,6 % présenté avec ses causes candidates ;
     - une figure ; test d'intégration sur une mini-tâche ;
     - réglages d'inférence de Chronos-2 et du decoder-only figés et écrits dans les métadonnées (dont `cross_learning=False`) ;
     - mesure de latence et mémoire par modèle, et coût CPU des baselines entraînées, base des estimations.
@@ -255,9 +266,9 @@ mécanisme interne ni sur d'autres modèles.
 - **Budget total estimé** : C0 ≈ 3 à 5 h d'agents, sans calcul ; C1 ≈ 1 h ; C2 CPU local (minutes par run) ; C3 CPU +
   < 30 h GPU de test ; C4 ≤ plafond (H3 : 1 500 h H100 par défaut), estimé au Gate 1 et révisé au Gate 2 ; C5 CPU.
 - **Risques** :
-  - R1 — EXPESIGNO inaccessible (H2) : le tracer bullet se fait sur OPSD seul, le volet DR est suspendu ; Gate 1 présenté
-    comme partiel.
-  - R2 — Protocole OPSD absent (H1) : pas de critère d'acceptation chiffré ; le risque d'un harness « faux mais vert »
+  - R1 — Accord GAEL non obtenu (H2) : le tracer bullet se fait sur OPSD et sur EXPESIGNO synthétique ; le volet DR
+    (E7c, E7c-placebo) est suspendu ; Gate 1 présenté comme partiel pour EXPESIGNO.
+  - R2 — Script OPSD d'origine introuvable (H1) : protocole reconstruit, pas de critère d'acceptation chiffré ; le risque d'un harness « faux mais vert »
     est réduit par les tests à valeurs connues sur les métriques et les tests de fuite.
   - R3 — Conflits de dépendances (uni2ts, Toto 2.0 ≥ 3.12, granite-tsfm) : un environnement par famille ; un modèle non
     installable en moins d'une demi-journée est reporté et signalé.
@@ -292,7 +303,7 @@ mécanisme interne ni sur d'autres modèles.
   d'une tâche.
 - Q-G0-3 : météo observée conservée comme oracle déclaré, exclue des affirmations « domine » et Pareto.
 - Q-G0-4 : datasets d'un an : baselines entraînées absentes des cellules holdout saisonnier (cellules documentées).
-- Q-G0-5 : EXPESIGNO contient-il l'horodatage d'émission des alertes DR (H7) ?
+- Q-G0-5 : **répondue** (3e message) : alertes émises à J−1 19:00–19:30 ; groupe Contrôle en placebo (E7c-placebo).
 - Q-G0-6 : en cas de dépassement de budget, couper des tailles intermédiaires (garder au moins 3 tailles par famille)
   ou toujours garder toutes les tailles ? Défaut : toutes les tailles, ordre de coupe inchangé.
 - Q-G0-7 : stockage des prévisions brutes (H6) : défaut = hors dépôt, `$WORK` sur Jean Zay et `DATA_ROOT` local, seuls
@@ -305,6 +316,7 @@ mécanisme interne ni sur d'autres modèles.
 |---|---|---|---|---|
 | v0 | 2026-12-15 | Brouillon initial | — | non |
 | v1 | 2026-12-15 | Corrections issues de la relecture tour 1 (voir §8) ; questions Q-G0-1 à Q-G0-8 | Relecture | non |
+| v2 | 2026-12-16 | H1 (protocole OPSD reconstruit déclaré), H2 (dépôt `tsfm-energy-data`, accord GAEL, EXPESIGNO synthétique), H7 levé (chronologie des alertes, origine J 00:00), placebo groupe Contrôle (E7c-placebo), alignement NWP ECMWF ; annexe D | Compléments de l'utilisateur | non |
 
 ## Annexe A — Demande d'origine (recopiée telle quelle)
 
@@ -520,3 +532,24 @@ mécanisme interne ni sur d'autres modèles.
 **Non copiés**
 - `CHANGELOG.md`, `experiments/registry.csv`, `results/`, `specs/`, `notes/`, `programmes/` (historique propre à
   `toyforecast` ; les notes utiles sont référencées par lien).
+
+## Annexe D — Sources de données et documents de référence (3e message, 2026-12-16)
+
+- Dépôt de données : `erwanc67/tsfm-energy-data` (privé), branche `main`, commit `9b4cdd2`, rattaché à la session en
+  **lecture seule**. Intégrité vérifiée le 2026-12-16 : `sha256sum -c SHA256SUMS` → 20 fichiers sur 20 « OK ». Le fichier
+  SHA256SUMS est dans le même dépôt : il détecte une corruption, pas une modification délibérée (à noter pour la
+  reproductibilité : recopier les empreintes dans les manifestes de run).
+- **Protocole OPSD** : `protocoles/opsd_checkpoint_v0.md`, sha256 `341d68c1…5d173d` (empreinte complète dans
+  SHA256SUMS). Copie dans `programmes/tsfm-zeroshot-bench/refs/opsd_checkpoint_v0.md` (données ouvertes CC-BY, aucune
+  donnée dans le fichier). Statut : proposition reconstruite, référence déclarée ; cible du contrôle `grid_import` à
+  confirmer.
+- **Notes EXPESIGNO** : `expesigno/NOTES_expesigno.md`, sha256 `ccab0cbb…ed391`. **Référencée, pas copiée** dans ce
+  dépôt : elle contient des identifiants pseudonymisés de foyers (plages de codes, une colonne nommée), qui relèvent des
+  données EXPESIGNO. Faits non identifiants repris dans ce plan : format (séparateur `;`, `NA`, pas de 30 min, heure
+  locale sans fuseau, période 2019-07-18 → 2021-09-28), anomalies (sentinelle, colonne vide, trous, jours de changement
+  d'heure), groupes Contrôle / Engagement, 27 alertes (21 orange 18:00–20:00, 6 vertes 12:00–15:00), chronologie des SMS
+  (J−1 19:00–19:30), déclenchement des alertes orange sur les jours PP1/PP2 de RTE, périodes sans alerte, météo ECMWF.
+- Écarts avec la mission, à garder en tête : 27 alertes (et non 28) ; 174 colonnes de foyers dont une vide, 165 foyers
+  retenus par le working paper (et non 175).
+- Météo EXPESIGNO : prévisions ECMWF (MARS, run 00z, échéances 24–47, Grenoble), hors du dépôt de données ; emplacement à
+  préciser avant C3 lot (d).
