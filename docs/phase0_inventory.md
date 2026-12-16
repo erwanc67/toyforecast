@@ -140,7 +140,40 @@ Le modèle à recommander dépend surtout des installations, qui n'ont pas encor
 | G. Compilation tierce Weijie1996 (HF) | foyers NL et autres | prêt à l'emploi | non officielle, provenance non documentée |
 
 ## 4. Contamination
-<<CONTAMINATION>>
+Détail, sources et cases « déduction » : `notes/tsfm-zs-contamination.md`.
+
+- **OPSD household : non vu** par les modèles entraînés sur LOTSA ou GiftEvalPretrain.
+  - Les sous-ensembles `residential_load_power`, `residential_pv_power` et `solar_power` viennent de SwitchDin, via
+    Monash, et de l'AEMO, pas d'OPSD (vérifié).
+  - Prudence : contamination indirecte possible ; le corpus de Moirai 1.1 n'est pas décrit.
+- **Contaminés connus** : LCL / London Smart Meters, vu par presque tous les modèles ; Electricity UCI, vu par les
+  familles Chronos, TimesFM 1.0 et Lag-Llama ; BuildingsBench réels, vus par LOTSA et GEP. → Groupe témoin contaminé,
+  exclu des affirmations zero-shot.
+- **Inconnus ou improbables** : Liander, Fluvius, GoiEner, HEAPO et SGSC ne figurent dans aucun corpus documenté.
+  Moirai 2.0 et Toto restent opaques (télémétrie interne).
+- **Ausgrid : sources en désaccord**. Il est absent de la liste LOTSA, mais Meyer et al. l'attribuent aux corpus de
+  Moirai, Sundial et Lag-Llama. → Statut « inconnu ».
+- **Non vus par construction** : EXPESIGNO (privé) ; FeederBW (publié après tous les modèles, et absent du corpus de
+  Chronos-3).
+- **Contrôle temporel (E12)** : seul Chronos-3 publie une coupure (2025-01-15). Un seul couple est solide :
+  **Chronos-3 × FeederBW**.
+  - Comparaison janvier–mars 2025 contre janvier–mars 2024.
+  - C'est un test de fuite **indirecte**, puisque FeederBW n'est pas dans le corpus.
+- **Couples conditionnels** : TimesFM 2.5 / 3, Chronos-2 et Toto 1.0 × FeederBW et Liander 2024, avec pour borne
+  déduite la fin de GiftEvalPretrain (≤ 2024-10-14).
+  - Liander, HEAPO, GoiEner et OPSD ne sont pas éligibles avec Chronos-3 : toute leur période précède sa coupure.
+  - Si FeederBW n'est pas retenu, E12 est « non statuable » sur coupure publiée.
+- **Témoins sans séries publiques** : `chronos-2-synth`, Toto 2.0 base, TabPFN-TS.
+
+| Dataset | Moirai 1.x | TimesFM 2.0 | GEP : TimesFM 2.5/3, Toto 1.0, TiRex | Chronos-1/Bolt | Chronos-2 | Chronos-3 | Témoins |
+|---|---|---|---|---|---|---|---|
+| OPSD | non vu (1.1 : inconnu) | non vu | non vu (déd.) | inconnu / non listé | non vu (déd.) | non vu | non vu |
+| LCL | vu | vu | vu | vu (Chronos-1) ; Bolt inconnu | vu | vu | non vu |
+| BuildingsBench réels | vu | à vérifier | vu | non listé | inconnu | non listé | non vu |
+| Electricity UCI | inconnu | inconnu | inconnu | vu (Chronos-1) ; Bolt inconnu | vu | vu | non vu |
+| Ausgrid | désaccord | inconnu | inconnu | inconnu | inconnu | non listé | non vu |
+| Liander, Fluvius, GoiEner, HEAPO | non listés | non listés | inconnu, improbable | non listés | non listés | non listés | non vu |
+| FeederBW, EXPESIGNO | non vu (construction) | idem | idem | idem | idem | idem | non vu |
 
 ## 5. Socle (question 4 ; détail : `notes/tsfm-zs-socle.md`)
 **Recommandation : option A, hybride.**
@@ -221,8 +254,11 @@ Coût à mesurer au Gate 1.
 7. **NRMSE (H5)** : principal = RMSE / moyenne(|y|) par série en médiane, RMSE / moyenne(y) en comparabilité, étendue
    en sensibilité ?
 8. **Baseline « persistance Ensemble »** : l'ajouter ?
-9. **Contamination** (§4) : groupe de comparaison de E12 et témoins (`chronos-2-synth`, Toto 2.0 base) ; couples
-   retenus pour le contrôle temporel.
+9. **Contamination** (§4) : groupe de comparaison de E12.
+   - Proposé : les témoins `chronos-2-synth`, Toto 2.0 base et TabPFN-TS, plus les baselines.
+   - Couples : Chronos-3 × FeederBW seul, ou aussi les couples conditionnels sur la borne de GiftEvalPretrain ?
+   - OPSD est-il traité comme « non vu » avec une note de prudence ?
+   - LCL sert-il de témoin contaminé ?
 10. **Périodes de test et blocs saisonniers** par dataset ; **N de l'agrégat** du niveau 1. Proposé, à confirmer dans
     la spec C2 : dernière année de chaque dataset en test (blocs hiver, été, mi-saison) et N ∈ {10, 50} quand le
     nombre de séries le permet.

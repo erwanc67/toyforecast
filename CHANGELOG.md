@@ -10,6 +10,28 @@ Une entrée par spec ou expérience, la plus récente en haut. Gabarit :
 - Limites connues / questions ouvertes : ...
 ```
 
+## 2026-12-16 — Programme tsfm-zeroshot-bench, cycle C0 : inventaire de la Phase 0 (plan : programmes/tsfm-zeroshot-bench/plan.md, v2.1)
+- Fait : 5 commandes `/research`, 6 sous-agents, sans aucun calcul ni installation.
+  - Notes : `notes/tsfm-zs-fiches-modeles.md`, `notes/tsfm-zs-datasets.md`, `notes/tsfm-zs-contamination.md`,
+    `notes/tsfm-zs-socle.md`, `notes/tsfm-zs-litterature.md`.
+  - Consolidation dans `docs/phase0_inventory.md` : roster et datasets proposés, contamination, socle, réglages
+    d'inférence, 16 questions du Gate 0.
+- Résultat clé (niveau L) :
+  - OPSD household non vu via LOTSA ou GiftEvalPretrain : les sous-ensembles `residential_*` viennent de SwitchDin via
+    Monash ;
+  - LCL et Electricity UCI vus par la plupart des modèles ;
+  - seul Chronos-3 publie une coupure (2025-01-15), donc un seul couple E12 solide : Chronos-3 × FeederBW ;
+  - aucun candidat Liander n'atteint 2 ans ;
+  - plusieurs défauts constructeurs faussent la charge nette ou mélangent le batch : Chronos-3 `cross_learning=True`
+    et `clip_nonnegative=True`, TimesFM 2.5 `infer_is_positive=True`, Sundial `num_samples=1` ;
+  - au foyer horaire, aucun TSFM publié ne bat la persistance Ensemble de BuildingsBench en NRMSE/moyenne.
+- Échecs et impasses : les 4 premiers sous-agents ont été interrompus par la limite d'usage de l'API (HTTP 429), puis
+  repris après sa levée.
+- Limites connues / questions ouvertes :
+  - installations et coûts non testés ;
+  - fichiers EXPESIGNO non lus (H8 [A]/[B] non tranché) ; ECMWF/MARS (H9) et ELECTER sans réponse ;
+  - nombreuses cases de contamination « inconnu » ou « déduction » (à vérifier, voir la note).
+
 ## 2026-12-15 — Programme tsfm-tiny-archi, cycle C0 : cartographie (plan : programmes/tsfm-tiny-archi/plan.md, v3.5)
 - Fait : 4 commandes `/research` et 3 lectures complémentaires, sans aucun calcul. Notes : `notes/tsfm-masque-decodage.md`,
   `notes/tsfm-groupe-hierarchique.md`, `notes/tsfm-fiches-modeles-B.md`, `notes/mint-shrink-estimateur.md`,

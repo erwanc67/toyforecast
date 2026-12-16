@@ -1,6 +1,6 @@
 # Programme : Benchmark zero-shot des modèles de fondation (TSFM) pour la prévision énergétique locale
 
-- Slug : `tsfm-zeroshot-bench` · Statut : **validé** (v2.1, 2026-12-16) — en cours : C0
+- Slug : `tsfm-zeroshot-bench` · Statut : **validé** (v2.1, 2026-12-16) — C0 terminé, en attente du Gate 0
 - Créé le : 2026-12-15 · Dernière mise à jour : 2026-12-16
 - Demande d'origine : annexe A (mission, recopiée telle quelle) ; annexe B (corrections et réponses de l'utilisateur,
   2e message) ; annexe C (proposition de configuration `.claude/` du nouveau dépôt, à valider) ; annexe D (sources de
@@ -195,7 +195,9 @@ mécanisme interne ni sur d'autres modèles.
     2026-12-16, interrompus par la limite d'usage de l'API (HTTP 429), repris après sa levée (20 h UTC), terminés →
     `notes/tsfm-zs-fiches-modeles.md`, `notes/tsfm-zs-datasets.md`.
   - [x] /research 4/5 (socle) et 5/5 (littérature) : terminés → `notes/tsfm-zs-socle.md`, `notes/tsfm-zs-litterature.md`.
-  - [ ] /research 3/5 (contamination) : lancé le 2026-12-16. En cours.
+  - [x] /research 3/5 (contamination) : terminé → `notes/tsfm-zs-contamination.md` (OPSD non vu via LOTSA/GEP ;
+    seul couple E12 sur coupure publiée : Chronos-3 × FeederBW).
+  - [x] `docs/phase0_inventory.md` consolidé (2026-12-16) : 16 questions numérotées, H1–H10. **En attente du Gate 0.**
 
 ### C1 — Création du dépôt `tsfm-energy-bench`
 - Décision attendue : dépôt prêt à recevoir les specs (configuration `.claude/` adaptée, squelette du paquet).
