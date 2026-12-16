@@ -1,6 +1,7 @@
 # Spec : C1 — Socle hiérarchique (générateur, protocole d'évaluation, inférence, réconciliation, journal de runs)
 
-- Statut : validée (2026-12-15)
+- Statut : validée (2026-12-15) ; amendée le 2026-12-16 (T1 : H3ter, H10 révisé) ; **amendement V4-M8 (§0) proposé, à
+  valider**
 - Notes utilisées : `notes/toyforecast-cartographie.md`, `notes/mint-shrink-estimateur.md`,
   `notes/tsfm-fiches-modeles-B.md`, `notes/tsfm-groupe-hierarchique.md`
 - Programme : `programmes/tsfm-tiny-archi/plan.md`, cycle C1
@@ -9,6 +10,73 @@
   les scores des baselines sur val-A et val-B sont produits. Ce sont des repères descriptifs, pas une comparaison.
 - Demande d'origine : bullet points `/spec` du plan, §6 C1, recopiés dans l'annexe A ; réponses de l'utilisateur
   aux 6 questions de la spec au §2.
+
+## 0. Amendement V4-M8 : réduction au socle C1' (2026-12-16) — **proposé, à valider**
+Source : plan v4 validé (`programmes/tsfm-tiny-archi/plan.md`, §3 V4-M3, V4-M8, V4-M10, V4-M11 ; §6 C1' ; §10). Une
+fois validé, cet amendement **prévaut** sur le reste de la spec. Les tâches non citées (T1, T3, T11) sont inchangées.
+T1 a déjà été amendée (H3ter, H10 révisé, §2 ligne 10).
+
+**Retiré du périmètre (transféré au projet B, `notes/transfert-projet-B.md`)**
+- T5 (bootstrap, Holm, MDE, A/A), T6 (réconciliation), T9 (`cost_probe`) ; H12 (blocs), H13 à H16, H20, H21 ;
+  §4 « Coûts mesurés » ; le critère global `configs/c1-cost-probe.json`.
+- T8 : adaptateurs et tests des modèles B (T8-CA1 à CA3, CA5) ; versions de `chronos-forecasting`, `toto-2`,
+  `timesfm`, `lightgbm` dans H22.
+- NRMSE (Q-v4-6) : retiré de H19, de T4 et des colonnes de T7.
+
+**Modifié**
+- **H18 généralisé** : moyenne géométrique sur les séries d'un niveau, puis moyenne géométrique **des niveaux
+  présents**, pour un nombre de niveaux quelconque (`level_names` du schéma). Plus de g ni de bootstrap.
+- **H19 généralisé** : cohérence calculée pour **tout niveau non feuille**. **Cohérence avec NaN** : calculée seulement
+  aux horodatages où tous les enfants sont observés ; nombre d'horodatages exclus rapporté.
+- **H22 réduit** : `[tsfm]` = `torch==2.15.0` (roue CPU), `huggingface_hub==2.7.0`, `safetensors==0.8.0`, rien d'autre.
+- **T2-CA4** : les points d'entrée à tester sont T4 et le runner (plus T5 ni T6). `day_blocks` est retiré de
+  l'interface de T2, et T2-CA1 ne porte plus que sur les origines (H11).
+- **T4** : `nrmse` retiré ; T4-CA4 devient « moyennes géométriques et cohérence sur des cas faits à la main » ; ajout
+  de **T4-CA7** : toutes les métriques (WQL relatif, MASE, cohérence, erreur par pas, hors fériés) calculées sur une
+  hiérarchie à **2 niveaux** construite à la main, valeurs attendues écrites en dur (`-k two_levels`) ; ajout de
+  **T4-CA8** : cohérence avec NaN sur un cas fait à la main (`-k coherence_nan`).
+- **T7, format v1 de `runs.csv`** (remplace la liste de colonnes de T7) :
+  - `experiments/runs.csv`, une ligne par run : `run_id, exp_id, date, commit, dirty, config_path, config_hash,
+    runs_format_version, schema_version, dataset, cycle, axis, arm, model, seed, lr, n_params, tokens_seen,
+    tokens_per_param, flops_train, wall_time_s, device, hardware, torch_threads, python_version, torch_version,
+    packages, env_hash` ; `runs_format_version = "1"` ;
+  - `experiments/runs_metrics.csv`, format long, clé `(run_id, eval_split, subset, metric, level, step)` plus
+    `value` ; `subset` ∈ {`all`, `hors_feries`} ; `metric` ∈ {`wql_rel`, `mase`, `coherence`} ; `level` = nom du
+    niveau ou `agg` ; `step` = 1…48 ou `all` ;
+  - `experiments/runs_train_log.csv` : `run_id, step, train_loss, grad_norm_preclip` (en-tête créé, vide en C1') ;
+  - les trois fichiers sont écrits par le runner seul ; leur format est documenté dans le docstring de `runlog.py` ;
+  - **T7-CA5 amendé** : les trois fichiers ont exactement ces colonnes ; en-têtes écrits une seule fois ; la clé de
+    `runs_metrics.csv` est unique (`-k runlog`).
+- **T8 réduit** : `pyproject.toml` (extra `[tsfm]` selon H22 réduit ; marqueur `tsfm` ; `addopts = "-m 'not tsfm'"`),
+  `src/toyforecast/torch_utils.py` (H23), `tests/test_tsfm.py` (marqueur `tsfm`). Critères conservés : T8-CA4
+  (répétabilité, appliquée à un petit module torch de test), T8-CA6 ; ajout de **T8-CA7** : `torch_utils` applique H23
+  (seed, algorithmes déterministes, threads) et deux appels identiques donnent des sorties égales (`-k torch_utils`).
+  Installation sur demande d'autorisation, comme avant.
+- **T10** : `[tsfm]` réduit dans `compute.md` ; règle des **commits WIP** dans `.claude/skills/pipeline/SKILL.md` et
+  `CLAUDE.md` (texte montré à l'utilisateur avant le commit) ; `data.md` inchangé sur le reste.
+- **Critères globaux** : retirer `configs/c1-cost-probe.json` ; `pytest -m tsfm` vert seulement pour T8 réduit.
+- **§4bis** : ajouter « D-cov et covariables : hors C1' (C3') ».
+
+**Ajouté**
+- **T12 — Schéma canonique 0.1 (sans covariables)** (V4-M3, V4-M10, Q-v4-5).
+  - Fichiers : `src/toyforecast/schema.py`, `tests/test_schema.py`.
+  - Interface : dataclass `CanonicalData` : table longue `series_id` (opaque), `timestamp` (UTC, tz-aware), `target`
+    (float, NaN autorisé), `observed` (bool) ; table des séries `series_id, level, parent` ; métadonnées
+    `schema_version` (semver, `"0.1.0"`), `level_names` (ordonnés de la racine aux feuilles), `freq` (`"30min"`),
+    `timezone` (`"UTC"`), `coherence_tol`. `from_hier(HierData.model_view()) -> CanonicalData` ; `validate(data)` ;
+    `to_dir(data, path)` et `from_dir(path)` en CSV gzip plus `metadata.json`, avec `storage_format = "csv-gzip"`
+    déclaré **à part** de `schema_version` (le passage à Parquet ne change pas `schema_version`).
+  - Critères d'acceptation :
+    - [ ] T12-CA1 : `validate` accepte `from_hier` sur la hiérarchie complète et sur une hiérarchie réduite (`-k valid`)
+    - [ ] T12-CA2 : `validate` refuse, avec un message explicite, chacun des 7 cas : parent manquant ; cycle ; doublon
+      de timestamp ; niveau incohérent avec le parent ; timestamp naïf ; fréquence non déclarée ou irrégulière ;
+      cohérence hors tolérance (`-k invalid`)
+    - [ ] T12-CA3 : aller-retour `to_dir` / `from_dir` à l'identique (égalité stricte des valeurs, NaN compris)
+      (`-k roundtrip`)
+    - [ ] T12-CA4 : `from_hier` conserve `S` (les sommes reconstruites depuis la table des séries égalent les parents
+      à 1e-9) et les identifiants opaques (`-k from_hier`)
+    - [ ] T12-CA5 : `schema_version` et `storage_format` sont deux champs distincts ; changer `storage_format` ne
+      modifie pas `schema_version` (`-k versioning`)
 
 ## 1. Hypothèse
 Le socle est opérationnel et praticable dans les conditions de l'option A (372 séries, 730 jours, CPU local).
@@ -418,7 +486,7 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - [ ] T4-CA5 : erreur par pas, 48 valeurs, dont la moyenne des numérateurs et dénominateurs reconstitue le WQL global
     (`-k by_step`)
 
-### T5 — Bootstrap, fonction de décision, MDE, Holm
+### T5 — Bootstrap, fonction de décision, MDE, Holm — **TRANSFÉRÉ au projet B (plan v4), si §0 validé**
 - **SUSPENDU le 2026-12-16** (décision de l'utilisateur) : ne pas lancer avant la révision du périmètre du programme.
 - Fichiers : `src/toyforecast/stats.py`, `tests/test_stats.py`
 - Interface :
@@ -444,7 +512,7 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     MASE) se passe en argument (`-k mde`)
   - [ ] T5-CA7 : la sensibilité aux blocs de 7 jours se paramètre et se rapporte (`-k block7`)
 
-### T6 — Réconciliation sur la médiane : BU, MinT-shrink, sensibilités
+### T6 — Réconciliation sur la médiane : BU, MinT-shrink, sensibilités — **TRANSFÉRÉ au projet B (plan v4), si §0 validé**
 - **SUSPENDU le 2026-12-16** (décision de l'utilisateur) : ne pas lancer avant la révision du périmètre du programme.
 - Fichiers : `src/toyforecast/reconcile.py`, `tests/test_reconcile.py`
 - Interface :
@@ -539,7 +607,7 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     HF hors dépôt (`git status` propre) (`-k timesfm`)
   - [ ] T8-CA6 : la suite par défaut (`python -m pytest -q`) ne collecte aucun test `tsfm` et reste < 120 s
 
-### T9 — `cost_probe`
+### T9 — `cost_probe` — **TRANSFÉRÉ au projet B (plan v4), si §0 validé**
 - Fichiers : `src/toyforecast/cost_probe.py` (appelé par le runner, `kind: "cost_probe"`), `configs/c1-cost-probe.json`,
   `tests/test_cost_probe.py` (la partie sans torch, comme l'extrapolation, est testée hors marqueur)
 - Contenu : mesures (i) à (v) du §4 ; **aucun scoring** (les cibles ne sont pas lues : `windows` est appelée en mode
