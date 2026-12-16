@@ -276,8 +276,9 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
   `/programme réviser` ; si le coût de B dépasse le budget, appliquer l'ordre de coupe B **avant** de toucher aux ablations.
 - Résultat :
   - [x] /spec → `specs/c1-socle.md`, **validée** (2026-12-15), avec 11 tâches. Décisions : tolérances torch (a) 1e-6, (b) `allclose` rtol 1e-4 et atol 1e-4·moy|y|, (c) 1e-4 sur une même machine seulement, versions journalisées ; `[tsfm]` épinglé (torch 2.15.0 CPU) ; marqueur `tsfm`, à passer avant la clôture ; test jamais lu ; `cost_probe` ; générateur à usages distincts, jours fériés et événements rares ; bootstrap seeds × postes × blocs de 2 jours, 5 000 tirages ; MDE (§4, v3.7) ; `hts` comme oracle numérique seulement (GPL-3) ; diagnostic du générateur à la clôture (T11). API `PyTorchModelHubMixin` vérifiée (huggingface_hub 2.7.0) : **réserve sur torch pur levée**. R absent du conteneur : oracle `hts` à résoudre en T6.
-  - [ ] /pipeline
+  - [ ] /pipeline (en cours ; T1 : commit WIP 923426c, corrections P1-P4 acceptées le 2026-12-16)
   - [ ] /analyse
+  - **À proposer à la clôture de C1** (demande de l'utilisateur) : modifier la règle de `/pipeline` pour autoriser les commits « WIP » sur la branche de travail (jamais sur `main`), ce qui lève le conflit avec le hook Stop qui exige de committer les fichiers non suivis.
 
 ### C2 — Squelette de référence et puissance (bloquant) ; benchmark B (non bloquant)
 - Décision attendue : configuration de référence figée, effet minimal détectable connu ; cibles B enregistrées.

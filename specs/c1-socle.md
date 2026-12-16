@@ -36,6 +36,7 @@ extrapolé qui dépasse le budget invalident l'hypothèse.
 | 6 | Paramètres du générateur et de l'inférence | Hypothèses validées avec la spec, **avec des modifications** : sous-compteurs à usages distincts (chauffage, éclairage, prises/process) avec des formes propres, plus le résidu ; jours fériés français réels et événements rares ; bootstrap à deux niveaux, **postes (12 grappes) × blocs de 2 jours** (sensibilité : 7 jours), **≥ 5 000 réplications** ; MDE calculé avec l'**α ajusté de Holm le plus strict** de chaque cycle |
 
 | 7 | Validation de la spec (2026-12-15) | **Validée.** H14 : trois niveaux (seeds × postes × blocs). H15 : porte MDE de C2 sur le **WQL à α = 5 %** (décisions C3 (i), C4, C5 : tests uniques) ; MDE à **α/2 sur le MASE** calculé et rapporté pour C3 (ii), **sans être une porte** ; le plan n'est pas modifié sur ce point. H8 : liste à vérifier sur Légifrance pendant le pipeline, puis mention « à vérifier » retirée. H3, H5, H9, H10 : acceptées comme défauts, avec un **diagnostic du générateur** à la clôture (T11). T6 : `hts` est sous GPL-3, il sert seulement d'**oracle numérique** (valeurs de référence stockées), sans copie de son code ; ré-implémentation à partir des formules |
+| 8 | Trous relevés par reviewer-spec sur T1 (P1 à P4) et précision T11 (2026-12-16) | **Défauts acceptés.** P1 : a_b règle la **forme** du chauffage (renormalisé à sa part), moyennes (H2, H4) exactes, calculées sur la **première année** (2025-05-01 → 2026-04-30). P2 : éclairage tertiaire pendant les heures ouvrées, ∝ (1 − L/24), sans condition « sombre ». P3 : constantes déclarées (H3, H5, H7). P4 : seuil de T1-CA7. T11 (b) : corrélation de chaque usage avec son parent, **hiver et été séparément**, alerte si > 0,95 sur plus de 10 % des bâtiments. Commit « WIP » autorisé sur la branche de travail pour T1 ; modification de la règle de `/pipeline` à proposer à la clôture de C1 |
 
 **Conséquence pour le plan.** Les réponses 1 et 6 modifient la ligne « Inférence » du §4 du plan (seeds puis blocs de
 7 jours, 2 000 tirages) et la ligne « Effet minimal détectable » (α = 5 %). La mise à jour du plan (v3.7) est faite par
@@ -52,28 +53,37 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   l'identité.
 - **H2 — Profil du bâtiment.** Chaque poste tire une part tertiaire p ~ U(0, 1). Chaque bâtiment est tertiaire avec
   la probabilité p, résidentiel sinon. Échelle du bâtiment : résidentiel ~ U(10, 40) kW de moyenne annuelle,
-  tertiaire ~ U(20, 80) kW.
+  tertiaire ~ U(20, 80) kW. La moyenne annuelle est **exacte avant bruit** et calculée sur la **première année**
+  (2025-05-01 → 2026-04-30, incluse dans le train) (décision P1).
 - **H3 — Trois usages à formes distinctes** (modification de l'utilisateur). Le profil (résidentiel ou tertiaire) fixe
   la forme de chaque usage :
-  - **chauffage** : a_b · max(0, 15 °C − T_poste(t)) · f_occ(t), avec f_occ = 1 en période occupée et 0,6 hors
-    occupation (réduit de nuit en résidentiel, hors heures ouvrées et les jours chômés en tertiaire), plus une base
-    faible. Pente a_b tirée par bâtiment, relative ~ U(0,5 ; 1,5) ;
-  - **éclairage** : actif en période occupée **et** sombre. La durée du jour suit une sinusoïde annuelle (environ 8 h
-    en décembre, 16 h en juin, latitude 46° N approchée, lever et coucher symétriques autour de 13 h). Le résidentiel
-    éclaire le matin (6 h 30 à 8 h) et le soir (de la tombée de la nuit à 23 h) ; le tertiaire éclaire pendant les
-    heures ouvrées, avec une intensité ∝ (1 − fraction de jour). Il y a donc un effet saisonnier propre ;
+  - **chauffage** : base + a_b · max(0, 15 °C − T_poste(t)), multiplié par f_occ(t), avec f_occ = 1 en période
+    occupée et 0,6 hors occupation (réduit de nuit en résidentiel, hors heures ouvrées et les jours chômés en
+    tertiaire). Base = 0,25 °C-équivalent. a_b est tiré par bâtiment ~ U(0,5 ; 1,5). **a_b règle la forme** : le
+    chauffage est ensuite renormalisé pour que sa moyenne sur la première année égale sa part (H4). a_b ne change donc
+    que le poids de la partie thermosensible par rapport à la base (décision P1) ;
+  - **éclairage** : la durée du jour L (en heures) suit une sinusoïde annuelle (environ 8 h en décembre, 16 h en juin,
+    latitude 46° N approchée, lever et coucher symétriques autour de 13 h). Le résidentiel éclaire en période occupée
+    **et** sombre : le matin de 6 h 30 à 8 h et le soir de la tombée de la nuit à 23 h. Le tertiaire éclaire pendant
+    les heures ouvrées, **sans condition « sombre »**, avec une intensité ∝ (1 − L/24), soit environ 0,33 en juin et
+    0,67 en décembre (décision P2) ;
   - **prises/process** : profil d'occupation (résidentiel : deux gaussiennes à 8 h et 19 h 30, week-end ×1,15 ;
     tertiaire : plateau de 8 h à 18 h en semaine, week-end et fériés ×0,3), plus une base continue (process 24 h/24).
+    Constantes déclarées (décision P3) :
+    - gaussiennes résidentielles 0,4·exp(−(h − 8)²/4) + 0,8·exp(−(h − 19,5)²/6), reprises de `make_household_load` ;
+    - base des prises 0,3 (plateau tertiaire = 1) ; le facteur ×0,3 s'applique au plateau seulement ;
+    - occupation résidentielle de 6 h à 23 h.
 - **H4 — Parts des usages.** Elles sont tirées par bâtiment, ~ Dirichlet(2, 2, 2), et appliquées à des formes
   temporelles **différentes** (réponse 6). La part ne fixe que l'amplitude relative de chaque usage.
 - **H5 — Résidu « non sous-compté ».** Base de 5 à 15 % (tiré par bâtiment) de la charge moyenne du bâtiment, modulée
-  par un AR(1) journalier lognormal propre. Il est ≥ 0 par construction.
+  par un AR(1) journalier lognormal propre (φ = 0,7, écart-type stationnaire 0,3 en log ; décision P3). Il est ≥ 0 par construction.
 - **H6 — Température.** Une température par poste, générée et stockée, jamais exposée aux modèles. Composantes :
   - une sinusoïde annuelle commune (moyenne 12 °C, amplitude 8 °C, minimum le 15 janvier) ;
   - un cycle journalier (amplitude 4 °C, minimum à 5 h) ;
   - un AR(1) commun au pas de 30 min (φ = 0,998, écart-type stationnaire 3 °C) ;
   - un AR(1) local par poste (φ = 0,99, écart-type stationnaire 1 °C).
-- **H7 — Bruit.** Bruit multiplicatif lognormal iid par sous-compteur et par pas (σ = 0,10 en log). Les sous-compteurs
+- **H7 — Bruit.** Bruit multiplicatif lognormal iid d'espérance 1, par série du bas (3 sous-compteurs **et** résidu,
+  décision P3) et par pas (σ = 0,10 en log). Les sous-compteurs
   sont générés ≥ 0. Le bâtiment est la somme exacte de ses 4 enfants, le poste la somme exacte de ses bâtiments
   (float64).
 - **H8 — Jours fériés français** (modification de l'utilisateur). La liste est celle de l'art. L3133-1 du Code du
@@ -257,8 +267,8 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - [ ] T1-CA5 : non-dégénérescence selon H10 (`-k nondegenerate`)
   - [ ] T1-CA6 : les 22 jours fériés de H8 exactement ; Pâques = 20/04/2025, 05/04/2026, 28/03/2027 (`-k holidays`)
   - [ ] T1-CA7 : thermosensibilité. Sur le train, la corrélation entre la charge de chauffage et max(0, 15 − T) est
-    > 0,5 pour au moins 90 % des bâtiments, et la corrélation entre l'éclairage et T est différente de celle du
-    chauffage (`-k usages`)
+    > 0,5 pour au moins 90 % des bâtiments, et |corr(éclairage, T) − corr(chauffage, T)| > 0,2 pour au moins 90 % des
+    bâtiments (décision P4). Les valeurs mesurées s'affichent sans `-s` (`-k usages`)
   - [ ] T1-CA8 : des événements rares sont présents, avec des taux empiriques à ±50 % des taux de H9 sur les
     72 bâtiments (`-k events`)
   - [ ] T1-CA9 : génération complète en < 10 s (`-k timing`, mesure consignée)
@@ -461,7 +471,12 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     numpy et en texte, aucun ajout de matplotlib) ;
   - (b) le tableau des corrélations de Pearson entre usages et avec le parent, sur les séries normalisées (chaque
     série divisée par sa moyenne du train), calculées sur le train par bâtiment puis moyennées sur les 72 bâtiments
-    (moyenne et écart-type) ;
+    (moyenne et écart-type). Il contient aussi la corrélation de **chaque usage et du résidu avec le bâtiment parent**,
+    calculée séparément en **hiver** (2025-12-01 → 2026-02-28) et en **été** (2025-06-01 → 2025-08-31), deux
+    périodes du train. Pour chaque usage et chaque saison, la part des bâtiments où cette corrélation dépasse 0,95 est
+    rapportée. Si elle dépasse 10 %, une **alerte** est écrite dans le diagnostic et dans la sortie console. Attendu
+    (à juger) : un chauffage fortement corrélé au parent en hiver est plausible ; l'éclairage et les prises ne
+    devraient pas l'être ;
   - (c) les valeurs mesurées des deux critères H10, face à leur seuil.
 - Critères d'acceptation :
   - [ ] T11-CA1 : les fichiers (a), (b) et (c) sont produits par `configs/c1-socle.json` ; le SVG est un XML valide
