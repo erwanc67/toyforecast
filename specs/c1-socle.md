@@ -368,6 +368,14 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   vérifiée aussi sur la seed 1, sans entraînement (D7).
 - Pas de vacances scolaires, pas de changement d'heure, pas de DR (R6).
 - Parts des usages et planchers (H3ter) : ordres de grandeur, sources à vérifier ; un seul jeu de valeurs.
+- **Pas de climatisation** ni d'autre usage estival thermosensible. En tertiaire, chauffage (base), éclairage et prises
+  partagent la fenêtre d'occupation. Conséquence observée (relecture méthodologique, 2026-12-16) : en été, les prises
+  tertiaires dominent le bâtiment (57 à 61 % de la charge) et leur corrélation avec le parent dépasse 0,95 pour 66 %
+  (seed 0) et 93 % (seed 1) des bâtiments tertiaires, contre 5 % et 13 % des résidentiels. Le diagnostic de T11 est
+  rapporté **par profil**.
+- **Verdicts sur val-A dépendants de la réalisation des données** : 31 origines et une seule réalisation. Mesure de la
+  relecture méthodologique : WQL relatif de J-1 face à J-7 (poste, bâtiment, bas) = 0,685 / 0,725 / 0,714 pour la seed
+  0, et 1,036 / 0,886 / 0,746 pour la seed 1. Un verdict sur val-A peut changer selon la seed de données.
 - Jours fériés présents dans les données mais non exposés aux modèles : l'erreur ces jours-là pèse de la même façon
   sur tous les bras. Métriques hors jours fériés en sensibilité (D5).
 
