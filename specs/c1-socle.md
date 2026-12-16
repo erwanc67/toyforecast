@@ -37,6 +37,7 @@ extrapolé qui dépasse le budget invalident l'hypothèse.
 
 | 7 | Validation de la spec (2026-12-15) | **Validée.** H14 : trois niveaux (seeds × postes × blocs). H15 : porte MDE de C2 sur le **WQL à α = 5 %** (décisions C3 (i), C4, C5 : tests uniques) ; MDE à **α/2 sur le MASE** calculé et rapporté pour C3 (ii), **sans être une porte** ; le plan n'est pas modifié sur ce point. H8 : liste à vérifier sur Légifrance pendant le pipeline, puis mention « à vérifier » retirée. H3, H5, H9, H10 : acceptées comme défauts, avec un **diagnostic du générateur** à la clôture (T11). T6 : `hts` est sous GPL-3, il sert seulement d'**oracle numérique** (valeurs de référence stockées), sans copie de son code ; ré-implémentation à partir des formules |
 | 8 | Trous relevés par reviewer-spec sur T1 (P1 à P4) et précision T11 (2026-12-16) | **Défauts acceptés.** P1 : a_b règle la **forme** du chauffage (renormalisé à sa part), moyennes (H2, H4) exactes, calculées sur la **première année** (2025-05-01 → 2026-04-30). P2 : éclairage tertiaire pendant les heures ouvrées, ∝ (1 − L/24), sans condition « sombre ». P3 : constantes déclarées (H3, H5, H7). P4 : seuil de T1-CA7. T11 (b) : corrélation de chaque usage avec son parent, **hiver et été séparément**, alerte si > 0,95 sur plus de 10 % des bâtiments. Commit « WIP » autorisé sur la branche de travail pour T1 ; modification de la règle de `/pipeline` à proposer à la clôture de C1 |
+| 9 | Générateur v2 après les reviewers méthodo (20/100) et code (22/100) de T1 (2026-12-16) | **D1 à D8 acceptés**, avec deux précisions. D5 : les jours fériés restent dans les données, non exposés aux modèles ; les métriques **hors jours fériés** sont rapportées en sensibilité. D7 : la seed de données unique est déclarée comme limite ; H10 et le diagnostic T11 sont **vérifiés aussi sur une seconde réalisation (seed 1)**, sans entraînement. T1 est relancé à zéro (D8). **T5 et T6 sont suspendus** jusqu'à la révision du périmètre du programme |
 
 **Conséquence pour le plan.** Les réponses 1 et 6 modifient la ligne « Inférence » du §4 du plan (seeds puis blocs de
 7 jours, 2 000 tirages) et la ligne « Effet minimal détectable » (α = 5 %). La mise à jour du plan (v3.7) est faite par
@@ -73,6 +74,16 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     - gaussiennes résidentielles 0,4·exp(−(h − 8)²/4) + 0,8·exp(−(h − 19,5)²/6), reprises de `make_household_load` ;
     - base des prises 0,3 (plateau tertiaire = 1) ; le facteur ×0,3 s'applique au plateau seulement ;
     - occupation résidentielle de 6 h à 23 h.
+- **H3bis — Désynchronisation des usages (D1, générateur v2).** S'ajoute à H3, et prévaut en cas de conflit :
+  - les horaires (occupation résidentielle, heures ouvrées, fenêtres d'éclairage) sont décalés par bâtiment de
+    δ_b ~ U(−1 h, +1 h), puis par jour de ε_{b,d} ~ U(−30 min, +30 min) ;
+  - les créneaux ont des **rampes** linéaires de durée tirée par bâtiment ~ U(30, 60) min, au lieu de transitions
+    nettes ;
+  - en tertiaire, l'éclairage a sa propre fenêtre : il commence de 0 à 1 h avant les prises et finit de 0 à 2 h après
+    (tirages par bâtiment). Son intensité est partielle et tirée par jour (multiplicateur ~ U(0,6 ; 1,0)), en plus du
+    facteur (1 − L/24) ;
+  - en résidentiel, les heures du matin et du soir de l'éclairage suivent les mêmes décalages par bâtiment et par
+    jour.
 - **H4 — Parts des usages.** Elles sont tirées par bâtiment, ~ Dirichlet(2, 2, 2), et appliquées à des formes
   temporelles **différentes** (réponse 6). La part ne fixe que l'amplitude relative de chaque usage.
 - **H5 — Résidu « non sous-compté ».** Base de 5 à 15 % (tiré par bâtiment) de la charge moyenne du bâtiment, modulée
@@ -82,10 +93,25 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - un cycle journalier (amplitude 4 °C, minimum à 5 h) ;
   - un AR(1) commun au pas de 30 min (φ = 0,998, écart-type stationnaire 3 °C) ;
   - un AR(1) local par poste (φ = 0,99, écart-type stationnaire 1 °C).
+- **H6bis — Dé-corrélation des frères (D2, générateur v2).** Chaque bâtiment voit sa propre température
+  T_b = T_poste + o_b(t), où o_b est un AR(1) au pas de 30 min (φ = 0,99, écart-type stationnaire 0,5 °C). Le chauffage
+  utilise une température **filtrée** (inertie thermique) : filtre exponentiel de T_b, de constante de temps
+  τ_b ~ U(2, 12) h par bâtiment. Le seuil de chauffage est tiré par bâtiment, ~ U(13, 18) °C, au lieu de 15 °C fixe.
+  T_poste reste stockée ; T_b est stockée dans `params` et n'est pas exposée.
 - **H7 — Bruit.** Bruit multiplicatif lognormal iid d'espérance 1, par série du bas (3 sous-compteurs **et** résidu,
   décision P3) et par pas (σ = 0,10 en log). Les sous-compteurs
   sont générés ≥ 0. Le bâtiment est la somme exacte de ses 4 enfants, le poste la somme exacte de ses bâtiments
   (float64).
+- **H7bis — Moins de régularité (D3, générateur v2).** Remplace le bruit iid de H7 :
+  - **variabilité comportementale journalière** : un AR(1) multiplicatif journalier par série du bas (φ = 0,8,
+    écart-type stationnaire 0,15 en log, espérance 1) ;
+  - **bruit intra-journalier** : un AR(1) lognormal au pas de 30 min par série du bas (φ = 0,9, écart-type marginal
+    0,10 en log, espérance 1) ;
+  - **résidu** : le facteur AR(1) journalier de H5 est interpolé linéairement entre les milieux de journée, ce qui
+    supprime la marche à minuit.
+
+  Les normalisations (H2, H4, H5) restent exactes **avant** ces deux bruits. Les vacances scolaires et le changement
+  d'heure sont **hors périmètre** et déclarés comme limites (risque R6).
 - **H8 — Jours fériés français** (modification de l'utilisateur). La liste est celle de l'art. L3133-1 du Code du
   travail : 1er janvier, lundi de Pâques, 1er mai, 8 mai, Ascension, lundi de Pentecôte, 14 juillet, 15 août,
   1er novembre, 11 novembre, 25 décembre. Pâques est calculée par l'algorithme grégorien anonyme
@@ -107,11 +133,21 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - **pics** : taux de 6 par an, durée U{2..8} h, multiplicateur U(1,3 ; 2,0) sur prises/process.
 
   Le journal des événements est stocké dans les métadonnées et n'est jamais exposé aux modèles.
-- **H10 — Non-dégénérescence**, critère testable (réponse 6). Sur le train :
-  - la corrélation de Pearson entre les profils journaliers moyens normalisés des usages chauffage et éclairage d'un
-    même bâtiment est < 0,9 pour au moins 90 % des bâtiments ;
-  - le coefficient de variation dans le temps du rapport enfant / parent (moyennes journalières) est > 0,10 pour au
-    moins 90 % des sous-compteurs.
+  **Précisions (D6)** : aucun pic pendant une absence ; deux pics qui se chevauchent prennent le plus grand
+  multiplicateur ; le multiplicateur porte sur l'ensemble des prises/process, base comprise ; un événement tronqué
+  en fin de période a `duration_steps = end_step − start_step`.
+- **H10 — Non-dégénérescence** (redéfini par D4, générateur v2 ; il fait foi pour T1). Calculé au **pas de 30 min**
+  sur deux saisons du train : **hiver** (2025-12-01 → 2026-02-28) et **été** (2025-06-01 → 2025-08-31). Séries
+  normalisées par leur moyenne du train. Pour **chaque saison**, et pour les seeds de données **0 et 1** (D7) :
+  - (a) **enfant/parent** : pour chaque usage (chauffage, éclairage, prises/process, résidu), la part des bâtiments
+    dont la corrélation enfant/parent est > 0,95 doit être **≤ 10 %**. **Exception : le chauffage en hiver**, dont la
+    valeur est rapportée sans être soumise au seuil ;
+  - (b) **paires d'usages** : pour chaque paire d'usages d'un même bâtiment (6 paires, résidu compris), la part des
+    bâtiments dont la corrélation est > 0,95 doit être ≤ 10 % ;
+  - (c) **CV** : le coefficient de variation dans le temps du rapport enfant / parent (pas de 30 min) doit être
+    > 0,10 pour **au moins 90 %** des séries du bas ;
+  - (d) **frères** : corrélation, en moyennes journalières d'hiver, du chauffage entre bâtiments frères de même profil.
+    Rapportée (médiane, maximum), sans seuil. Elle sert à vérifier D2.
 
 **Splits, origines, inférence**
 - **H11 — Origines.** Une origine o est le premier pas prévu ; contexte = [o − 336, o) ; cibles = [o, o + 48). Règle :
@@ -236,6 +272,13 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - un MDE A/A non calculable ;
   - un coût de TimesFM-3 qui ferait dépasser 10 h au programme, ce qui déclenche l'ordre de coupe de B **avant** C2.
 
+## 4bis. Limites déclarées (générateur v2)
+- **Une seule réalisation des données** (seed 0) pour toutes les décisions. La non-dégénérescence (H10, T11) est
+  vérifiée aussi sur la seed 1, sans entraînement (D7).
+- Pas de vacances scolaires, pas de changement d'heure, pas de DR (R6).
+- Jours fériés présents dans les données mais non exposés aux modèles : l'erreur ces jours-là pèse de la même façon
+  sur tous les bras. Métriques hors jours fériés en sensibilité (D5).
+
 ## 5. Périmètre
 - **Inclus** : T1 à T11 ci-dessous.
 - **Hors périmètre** :
@@ -248,30 +291,58 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
 
 ## 6. Tâches
 
-### T1 — Générateur hiérarchique
-- Fichiers : `src/toyforecast/hier_data.py`, `tests/test_hier_data.py`
+### T1 — Générateur hiérarchique (v2, relancé à zéro le 2026-12-16 selon D8)
+- Fichiers : `src/toyforecast/hier_data.py`, `tests/test_hier_data.py`, `tests/conftest.py` (affichage des mesures)
 - Interface : `make_hierarchy(n_postes=12, n_batiments=6, start="2025-05-01", n_days=730, seed=0) -> HierData`.
   `HierData` est une dataclass avec :
   - `values` : float64 [T, N] ; `index` : `DatetimeIndex` ; `S` : [N, n_bas] ;
   - `meta` : DataFrame avec `series_id`, `level`, `parent`, `poste`, `profile`, `usage` ;
-  - `temperature` : [T, n_postes] ; `holidays` ; `events` : DataFrame.
+  - `temperature` : [T, n_postes] ; `holidays` ; `events` : DataFrame ; `params` (paramètres tirés par bâtiment,
+    diagnostic seulement).
 
-  Seuls `values`, `index`, `S` et les colonnes `series_id`, `level`, `parent` et `poste` de `meta` sont destinés aux
-  modèles. La température, le profil, l'usage et les événements ne le sont pas (attribut documenté).
+  **Ce que voient les modèles (D5)** : `model_view()` renvoie seulement `values`, `index`, `S` et les colonnes
+  `series_id`, `level`, `parent` et `poste` de `meta`. Les `series_id` sont **opaques** (`P00`, `P00-B0`,
+  `P00-B0-U0`…`U3`) : l'usage n'apparaît que dans `meta.usage`, qui n'est pas exposé. Température, jours fériés,
+  événements, `params`, `profile` et `usage` sont des données de diagnostic.
+
+  **Robustesse (D6)** :
+  - `ValueError` si `n_postes`, `n_batiments` ou `n_days` ne sont pas des entiers ≥ 1, si `n_days` < 7, ou si
+    `start` n'est pas à minuit ;
+  - une source d'aléa par composante (`np.random.SeedSequence(seed).spawn`) : `make_hierarchy(n_days=k)` est
+    exactement le préfixe de `make_hierarchy(n_days=730)` (événements tirés par jour) ;
+  - la « première année » vaut les 365 jours à partir de `start`, ou toute la période si elle est plus courte
+    (règle écrite dans le docstring).
 - Critères d'acceptation :
-  - [ ] T1-CA1 : N = 372, n_bas = 288, T = 35 040 ; les 288 dernières lignes de S sont l'identité
-    (`pytest tests/test_hier_data.py -k shape`)
-  - [ ] T1-CA2 : ‖S·values_bas − values‖_∞ ≤ 1e-9 (`-k sums`)
-  - [ ] T1-CA3 : toutes les valeurs sont ≥ 0 et finies ; le résidu est ≥ 0 (`-k nonneg`)
-  - [ ] T1-CA4 : même seed → tableaux identiques ; seeds différentes → tableaux différents (`-k reproducible`)
-  - [ ] T1-CA5 : non-dégénérescence selon H10 (`-k nondegenerate`)
-  - [ ] T1-CA6 : les 22 jours fériés de H8 exactement ; Pâques = 20/04/2025, 05/04/2026, 28/03/2027 (`-k holidays`)
-  - [ ] T1-CA7 : thermosensibilité. Sur le train, la corrélation entre la charge de chauffage et max(0, 15 − T) est
-    > 0,5 pour au moins 90 % des bâtiments, et |corr(éclairage, T) − corr(chauffage, T)| > 0,2 pour au moins 90 % des
-    bâtiments (décision P4). Les valeurs mesurées s'affichent sans `-s` (`-k usages`)
-  - [ ] T1-CA8 : des événements rares sont présents, avec des taux empiriques à ±50 % des taux de H9 sur les
-    72 bâtiments (`-k events`)
-  - [ ] T1-CA9 : génération complète en < 10 s (`-k timing`, mesure consignée)
+  - [ ] T1-CA1 : formes. N = 372, n_bas = 288, T = 35 040, 288 dernières lignes de S égales à l'identité. Formes
+    exactes aussi pour (1, 1, 7), (2, 3, 30) et (1, 5, 10), avec un `start` bissextile (2024-02-20) (`-k shape`)
+  - [ ] T1-CA2 : ‖S·values_bas − values‖_∞ ≤ 1e-9, aussi sur les dimensions réduites (`-k sums`)
+  - [ ] T1-CA3 : valeurs finies et ≥ 0, sans NaN y compris sur les périodes courtes et les week-ends ; résidu
+    strictement > 0 (`-k nonneg`)
+  - [ ] T1-CA4 : reproductibilité. Même seed → égalité stricte ; seeds différentes → tableaux différents ; propriété
+    de préfixe (`-k reproducible`)
+  - [ ] T1-CA5 : **H10 (a), (b) et (c) satisfaits pour les seeds de données 0 et 1**. Valeurs mesurées affichées,
+    y compris (d) et le chauffage en hiver (`-k nondegenerate`)
+  - [ ] T1-CA6 : les 22 jours fériés de H8 ; Pâques 2025-2027 ; plus `easter(2024) == 2024-03-31` (`-k holidays`)
+  - [ ] T1-CA7 : thermosensibilité. Sur le train, la corrélation entre le chauffage et max(0, seuil_b − T_b filtrée)
+    est > 0,5 pour au moins 90 % des bâtiments, et |corr(éclairage, T) − corr(chauffage, T)| > 0,2 pour au moins
+    90 % des bâtiments (`-k usages`)
+  - [ ] T1-CA8 : taux empiriques d'absence et de pic à ±4 écarts-types de Poisson des taux de H9 ; aucun pic pendant
+    une absence ; `duration_steps` d'un événement tronqué comparé à une valeur attendue écrite en dur (`-k events`)
+  - [ ] T1-CA9 : génération complète en < 10 s, valeur affichée (`-k timing`)
+  - [ ] T1-CA10 : **tests de propriétés statistiques** (D6), qui doivent échouer si la constante correspondante est
+    modifiée. Les sorties avec et sans bruit (`_generate(noise=False)`) partagent `params` et `events` ; le rapport
+    bruité / non bruité a une espérance ≈ 1 et un écart-type de log cohérent avec H7bis. Sont aussi vérifiés :
+    autocorrélations de H5 et H7bis ; température (minimum mi-janvier, moyenne ≈ 12 °C, minimum journalier vers
+    5 h) ; éclairage résidentiel nul en pleine journée d'été ; rapport week-end / semaine des prises résidentielles
+    ≈ 1,15 avant bruit ; rapport hors occupation / occupation du chauffage ≈ 0,6 ; effet des jours fériés (tertiaire
+    et résidentiel) ; effet des absences (éclairage nul, chauffage inoccupé). Tolérances justifiées en commentaire,
+    avec la valeur observée à la seed 0 (`-k properties`)
+  - [ ] T1-CA11 : `model_view()` ne contient aucun champ de diagnostic ; aucun `series_id` ne contient de nom
+    d'usage (`-k model_view`)
+  - [ ] T1-CA12 : entrées invalides → `ValueError` (`-k invalid`)
+  - [ ] T1-CA13 : mesures affichées par `tests/conftest.py` (`pytest_terminal_summary`, lisant les
+    `user_properties`), sans `UserWarning`. `python -m pytest -q -W error tests/test_hier_data.py` passe
+    (`-k` : toute la suite)
 
 ### T2 — Splits, origines et garde du test
 - Fichiers : `src/toyforecast/hier_split.py`, `tests/test_hier_split.py`
@@ -316,10 +387,13 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     J-7 calculée à la main (`-k mase`)
   - [ ] T4-CA4 : moyennes géométriques sur des valeurs connues (`-k geomean`) ; NRMSE et cohérence sur des cas faits à
     la main (`-k nrmse or coherence`)
+  - [ ] T4-CA6 (D5) : chaque métrique peut être calculée **hors jours fériés** : sont exclues les origines dont au
+    moins une cible tombe un jour férié. Rapportée en sensibilité (`-k holidays_excluded`)
   - [ ] T4-CA5 : erreur par pas, 48 valeurs, dont la moyenne des numérateurs et dénominateurs reconstitue le WQL global
     (`-k by_step`)
 
 ### T5 — Bootstrap, fonction de décision, MDE, Holm
+- **SUSPENDU le 2026-12-16** (décision de l'utilisateur) : ne pas lancer avant la révision du périmètre du programme.
 - Fichiers : `src/toyforecast/stats.py`, `tests/test_stats.py`
 - Interface :
   - `paired_bootstrap(cubes: dict[arm, ScoreCube], metric, n_boot=5000, block_days=2, seed) -> BootResult`, avec g
@@ -345,6 +419,7 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   - [ ] T5-CA7 : la sensibilité aux blocs de 7 jours se paramètre et se rapporte (`-k block7`)
 
 ### T6 — Réconciliation sur la médiane : BU, MinT-shrink, sensibilités
+- **SUSPENDU le 2026-12-16** (décision de l'utilisateur) : ne pas lancer avant la révision du périmètre du programme.
 - Fichiers : `src/toyforecast/reconcile.py`, `tests/test_reconcile.py`
 - Interface :
   - `bottom_up(yhat_bas, S)` ;
@@ -477,7 +552,7 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     rapportée. Si elle dépasse 10 %, une **alerte** est écrite dans le diagnostic et dans la sortie console. Attendu
     (à juger) : un chauffage fortement corrélé au parent en hiver est plausible ; l'éclairage et les prises ne
     devraient pas l'être ;
-  - (c) les valeurs mesurées des deux critères H10, face à leur seuil.
+  - (c) les valeurs mesurées des critères H10 (a) à (d), face à leur seuil, pour les seeds de données 0 **et 1** (D7).
 - Critères d'acceptation :
   - [ ] T11-CA1 : les fichiers (a), (b) et (c) sont produits par `configs/c1-socle.json` ; le SVG est un XML valide
     (`-k diagnostics`)
