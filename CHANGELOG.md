@@ -10,13 +10,14 @@ Une entrée par spec ou expérience, la plus récente en haut. Gabarit :
 - Limites connues / questions ouvertes : ...
 ```
 
-## 2026-12-16 — Programme tsfm-tiny-archi : proposition de révision v4 et T1 v2 (plan : programmes/tsfm-tiny-archi/plan-v4-proposition.md, spec : specs/c1-socle.md)
+## 2026-12-16 — Programme tsfm-tiny-archi : proposition de révision v4 et T1 v2 (plan : programmes/tsfm-tiny-archi/plan.md v4, spec : specs/c1-socle.md)
 - Fait :
   - spec C1 amendée (D1 à D8 acceptés) ; T5 et T6 suspendus le 2026-12-16 sur demande de l'utilisateur ;
   - programme scindé : projet A (squelette pré-entraînable, ce dépôt) et projet B (benchmark, dépôt séparé). Les
     éléments transférés sont archivés dans `notes/transfert-projet-B.md` (brouillon) ;
   - proposition v4 rédigée (cycles C1' à C5', catégories D et V), relue deux fois par reviewer-programme (0/100,
-    puis 6/100) ; points du tour 2 corrigés sans 3e relecture (maximum atteint). **Non validée.**
+    puis 6/100) ; points du tour 2 corrigés sans 3e relecture (maximum atteint). **Validée le 2026-12-16** avec
+    modifications (DR réaliste, schéma indépendant du stockage, licence provisoire) et reportée dans `plan.md`.
   - T1 v2 réimplémenté de zéro (non commité) : 65 tests passent, 2 échouent (H10 (a), seeds 0 et 1).
 - Échecs et impasses :
   - T1 v2 : avec les formes de H3 normalisées et des parts Dirichlet(2,2,2), l'éclairage domine la variance du

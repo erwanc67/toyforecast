@@ -38,6 +38,7 @@ extrapolé qui dépasse le budget invalident l'hypothèse.
 | 7 | Validation de la spec (2026-12-15) | **Validée.** H14 : trois niveaux (seeds × postes × blocs). H15 : porte MDE de C2 sur le **WQL à α = 5 %** (décisions C3 (i), C4, C5 : tests uniques) ; MDE à **α/2 sur le MASE** calculé et rapporté pour C3 (ii), **sans être une porte** ; le plan n'est pas modifié sur ce point. H8 : liste à vérifier sur Légifrance pendant le pipeline, puis mention « à vérifier » retirée. H3, H5, H9, H10 : acceptées comme défauts, avec un **diagnostic du générateur** à la clôture (T11). T6 : `hts` est sous GPL-3, il sert seulement d'**oracle numérique** (valeurs de référence stockées), sans copie de son code ; ré-implémentation à partir des formules |
 | 8 | Trous relevés par reviewer-spec sur T1 (P1 à P4) et précision T11 (2026-12-16) | **Défauts acceptés.** P1 : a_b règle la **forme** du chauffage (renormalisé à sa part), moyennes (H2, H4) exactes, calculées sur la **première année** (2025-05-01 → 2026-04-30). P2 : éclairage tertiaire pendant les heures ouvrées, ∝ (1 − L/24), sans condition « sombre ». P3 : constantes déclarées (H3, H5, H7). P4 : seuil de T1-CA7. T11 (b) : corrélation de chaque usage avec son parent, **hiver et été séparément**, alerte si > 0,95 sur plus de 10 % des bâtiments. Commit « WIP » autorisé sur la branche de travail pour T1 ; modification de la règle de `/pipeline` à proposer à la clôture de C1 |
 | 9 | Générateur v2 après les reviewers méthodo (20/100) et code (22/100) de T1 (2026-12-16) | **D1 à D8 acceptés**, avec deux précisions. D5 : les jours fériés restent dans les données, non exposés aux modèles ; les métriques **hors jours fériés** sont rapportées en sensibilité. D7 : la seed de données unique est déclarée comme limite ; H10 et le diagnostic T11 sont **vérifiés aussi sur une seconde réalisation (seed 1)**, sans entraînement. T1 est relancé à zéro (D8). **T5 et T6 sont suspendus** jusqu'à la révision du périmètre du programme |
+| 10 | Révision du programme (plan v4, 2026-12-16) et observation de T1 v2 | **Plan v4 validé** : T5, T6 et T9 sortent du périmètre (transférés au projet B), l'amendement V4-M8 du reste de la spec est soumis séparément. **T1** : la proposition « plancher d'éclairage 0,7, base des prises 1,0 » est **refusée** (elle aplatit les profils : CV à 0,903). À la place : **H3ter** (parts réalistes, plancher nocturne d'éclairage, base des prises tertiaires) et **H10 (a) révisé après observation** (paires d'usages frères ; la corrélation enfant/parent devient un diagnostic de T11). Si un critère échoue avec les parts réalistes : BLOQUÉ avec les valeurs mesurées, sans ajustement pour passer |
 
 **Conséquence pour le plan.** Les réponses 1 et 6 modifient la ligne « Inférence » du §4 du plan (seeds puis blocs de
 7 jours, 2 000 tirages) et la ligne « Effet minimal détectable » (α = 5 %). La mise à jour du plan (v3.7) est faite par
@@ -84,8 +85,27 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     facteur (1 − L/24) ;
   - en résidentiel, les heures du matin et du soir de l'éclairage suivent les mêmes décalages par bâtiment et par
     jour.
-- **H4 — Parts des usages.** Elles sont tirées par bâtiment, ~ Dirichlet(2, 2, 2), et appliquées à des formes
-  temporelles **différentes** (réponse 6). La part ne fixe que l'amplitude relative de chaque usage.
+- **H3ter — Parts et bases réalistes (décision de l'utilisateur, 2026-12-16, après observation de T1 v2).** Prévaut
+  sur H3 et H4 en cas de conflit :
+  - **plancher nocturne de l'éclairage** (éclairage de sécurité, veilles) : l'éclairage vaut
+    `LIGHT_FLOOR + (1 − LIGHT_FLOOR) · fenêtre(t)`, où fenêtre(t) ∈ [0, 1] est la forme de H3 et H3bis (rampes,
+    intensité journalière et facteur (1 − L/24) compris). `LIGHT_FLOOR` = **0,10 en résidentiel**, **0,15 en
+    tertiaire**. Le plancher s'applique aussi pendant les absences, les week-ends et les jours fériés (au lieu d'un
+    éclairage nul) ;
+  - **base des prises** : **0,45 en tertiaire** (veille, serveurs ; plateau = 1) ; **0,3 en résidentiel**, inchangée
+    (froid, veilles) ;
+  - **parts** : voir H4 révisé. Cible : éclairage de **10 à 20 %** de la consommation du bâtiment en moyenne.
+  - **Sources des ordres de grandeur** (consultées le 2026-12-16 par recherche web ; documents non lus en entier,
+    **à vérifier**) : ADEME, éclairage ≈ 10 % de la consommation nationale d'électricité, dont 59 % dans le tertiaire ;
+    guide CAPEB « Éclairage tertiaire », éclairage ≈ 20 % de l'électricité d'un bâtiment tertiaire ; EDF, éclairage
+    ≈ 15 % des usages spécifiques résidentiels (en facture). Les planchers et bases (0,10, 0,15, 0,45) sont des
+    **valeurs déclarées**, dans les fourchettes données par l'utilisateur, sans source chiffrée propre.
+- **H4 — Parts des usages (révisé par H3ter).** Elles sont tirées par bâtiment, ~ Dirichlet(κ · m) avec κ = 30 et
+  des moyennes m (chauffage, éclairage, prises/process) qui dépendent du profil : **résidentiel (0,45 ; 0,13 ; 0,42)**,
+  **tertiaire (0,35 ; 0,19 ; 0,46)**. Avec un résidu de 5 à 15 % (H5), l'éclairage représente en moyenne ≈ 12 % de la
+  consommation d'un bâtiment résidentiel et ≈ 17 % d'un bâtiment tertiaire (écart-type de la part ≈ 0,06 et 0,07). Les
+  parts sont appliquées à des formes temporelles **différentes** (réponse 6) et ne fixent que l'amplitude relative de
+  chaque usage. *Ancienne valeur : Dirichlet(2, 2, 2), indépendante du profil.*
 - **H5 — Résidu « non sous-compté ».** Base de 5 à 15 % (tiré par bâtiment) de la charge moyenne du bâtiment, modulée
   par un AR(1) journalier lognormal propre (φ = 0,7, écart-type stationnaire 0,3 en log ; décision P3). Il est ≥ 0 par construction.
 - **H6 — Température.** Une température par poste, générée et stockée, jamais exposée aux modèles. Composantes :
@@ -129,7 +149,7 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
   Les dates de Pâques 2025-2027 (20/04, 05/04, 28/03) sont vérifiées par un test de l'algorithme.
 - **H9 — Événements rares** (modification de l'utilisateur). Deux processus de Poisson indépendants par bâtiment :
   - **absences** (bâtiment fermé ou logement vide) : taux de 2 par an, durée U{1..5} jours ; l'occupation tombe à 0
-    (prises/process ramenées à leur base, éclairage nul, chauffage en mode inoccupé) ;
+    (prises/process ramenées à leur base, éclairage ramené à son plancher (H3ter), chauffage en mode inoccupé) ;
   - **pics** : taux de 6 par an, durée U{2..8} h, multiplicateur U(1,3 ; 2,0) sur prises/process.
 
   Le journal des événements est stocké dans les métadonnées et n'est jamais exposé aux modèles.
@@ -139,11 +159,14 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
 - **H10 — Non-dégénérescence** (redéfini par D4, générateur v2 ; il fait foi pour T1). Calculé au **pas de 30 min**
   sur deux saisons du train : **hiver** (2025-12-01 → 2026-02-28) et **été** (2025-06-01 → 2025-08-31). Séries
   normalisées par leur moyenne du train. Pour **chaque saison**, et pour les seeds de données **0 et 1** (D7) :
-  - (a) **enfant/parent** : pour chaque usage (chauffage, éclairage, prises/process, résidu), la part des bâtiments
-    dont la corrélation enfant/parent est > 0,95 doit être **≤ 10 %**. **Exception : le chauffage en hiver**, dont la
-    valeur est rapportée sans être soumise au seuil ;
-  - (b) **paires d'usages** : pour chaque paire d'usages d'un même bâtiment (6 paires, résidu compris), la part des
-    bâtiments dont la corrélation est > 0,95 doit être ≤ 10 % ;
+  - (a) **paires d'usages frères — révisé après observation (2026-12-16)** : pour chaque paire d'usages d'un même
+    bâtiment (6 paires, résidu compris) et chaque saison, la part des bâtiments dont la corrélation au pas de 30 min
+    est > 0,95 doit être **≤ 10 %**. Aucune exemption (le chauffage d'hiver est soumis au seuil, puisqu'il s'agit de
+    paires de frères). *Justification* : la dégénérescence à exclure, ce sont des frères qui se recopient, pas un
+    enfant corrélé à son parent parce qu'il domine le bâtiment, ce qui est réaliste. *Ancien critère (a), retiré* :
+    corrélation enfant/parent > 0,95 sur au plus 10 % des bâtiments, par usage (hors chauffage d'hiver). Il échouait
+    sur T1 v2 (éclairage 0,43 à 0,67 ; prises d'été 0,14 à 0,17) ; il devient un **diagnostic de T11**, sans seuil ;
+  - (b) *fusionné dans (a) révisé* (l'ancien (b) portait sur les mêmes 6 paires ; il n'a plus d'objet propre) ;
   - (c) **CV** : le coefficient de variation dans le temps du rapport enfant / parent (pas de 30 min) doit être
     > 0,10 pour **au moins 90 %** des séries du bas ;
   - (d) **frères** : corrélation, en moyennes journalières d'hiver, du chauffage entre bâtiments frères de même profil.
@@ -276,6 +299,7 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
 - **Une seule réalisation des données** (seed 0) pour toutes les décisions. La non-dégénérescence (H10, T11) est
   vérifiée aussi sur la seed 1, sans entraînement (D7).
 - Pas de vacances scolaires, pas de changement d'heure, pas de DR (R6).
+- Parts des usages et planchers (H3ter) : ordres de grandeur, sources à vérifier ; un seul jeu de valeurs.
 - Jours fériés présents dans les données mais non exposés aux modèles : l'erreur ces jours-là pèse de la même façon
   sur tous les bras. Métriques hors jours fériés en sensibilité (D5).
 
@@ -320,8 +344,9 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     strictement > 0 (`-k nonneg`)
   - [ ] T1-CA4 : reproductibilité. Même seed → égalité stricte ; seeds différentes → tableaux différents ; propriété
     de préfixe (`-k reproducible`)
-  - [ ] T1-CA5 : **H10 (a), (b) et (c) satisfaits pour les seeds de données 0 et 1**. Valeurs mesurées affichées,
-    y compris (d) et le chauffage en hiver (`-k nondegenerate`)
+  - [ ] T1-CA5 : **H10 (a) révisé et (c) satisfaits pour les seeds de données 0 et 1**. Valeurs mesurées affichées,
+    y compris (d) et, à titre de diagnostic, la part enfant/parent > 0,95 par usage et par saison. Part moyenne de
+    l'éclairage dans le bâtiment affichée par profil (attendu : 10 à 20 %) (`-k nondegenerate`)
   - [ ] T1-CA6 : les 22 jours fériés de H8 ; Pâques 2025-2027 ; plus `easter(2024) == 2024-03-31` (`-k holidays`)
   - [ ] T1-CA7 : thermosensibilité. Sur le train, la corrélation entre le chauffage et max(0, seuil_b − T_b filtrée)
     est > 0,5 pour au moins 90 % des bâtiments, et |corr(éclairage, T) − corr(chauffage, T)| > 0,2 pour au moins
@@ -333,9 +358,10 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     modifiée. Les sorties avec et sans bruit (`_generate(noise=False)`) partagent `params` et `events` ; le rapport
     bruité / non bruité a une espérance ≈ 1 et un écart-type de log cohérent avec H7bis. Sont aussi vérifiés :
     autocorrélations de H5 et H7bis ; température (minimum mi-janvier, moyenne ≈ 12 °C, minimum journalier vers
-    5 h) ; éclairage résidentiel nul en pleine journée d'été ; rapport week-end / semaine des prises résidentielles
+    5 h) ; éclairage résidentiel égal à son plancher en pleine journée d'été, et tertiaire égal à son plancher la
+    nuit et les jours chômés ; base des prises tertiaires ; moyennes des parts de H4 par profil ; rapport week-end / semaine des prises résidentielles
     ≈ 1,15 avant bruit ; rapport hors occupation / occupation du chauffage ≈ 0,6 ; effet des jours fériés (tertiaire
-    et résidentiel) ; effet des absences (éclairage nul, chauffage inoccupé). Tolérances justifiées en commentaire,
+    et résidentiel) ; effet des absences (éclairage au plancher, chauffage inoccupé). Tolérances justifiées en commentaire,
     avec la valeur observée à la seed 0 (`-k properties`)
   - [ ] T1-CA11 : `model_view()` ne contient aucun champ de diagnostic ; aucun `series_id` ne contient de nom
     d'usage (`-k model_view`)
@@ -549,9 +575,9 @@ Toutes les valeurs ci-dessous sont des défauts proposés. Celles qui découlent
     (moyenne et écart-type). Il contient aussi la corrélation de **chaque usage et du résidu avec le bâtiment parent**,
     calculée séparément en **hiver** (2025-12-01 → 2026-02-28) et en **été** (2025-06-01 → 2025-08-31), deux
     périodes du train. Pour chaque usage et chaque saison, la part des bâtiments où cette corrélation dépasse 0,95 est
-    rapportée. Si elle dépasse 10 %, une **alerte** est écrite dans le diagnostic et dans la sortie console. Attendu
-    (à juger) : un chauffage fortement corrélé au parent en hiver est plausible ; l'éclairage et les prises ne
-    devraient pas l'être ;
+    rapportée. Si elle dépasse 10 %, une **alerte** est écrite dans le diagnostic et dans la sortie console. Depuis la
+    révision de H10 (a) (2026-12-16), c'est un **diagnostic sans seuil** : un enfant qui domine le bâtiment lui est
+    corrélé de façon réaliste. L'alerte signale le cas, l'utilisateur juge ;
   - (c) les valeurs mesurées des critères H10 (a) à (d), face à leur seuil, pour les seeds de données 0 **et 1** (D7).
 - Critères d'acceptation :
   - [ ] T11-CA1 : les fichiers (a), (b) et (c) sont produits par `configs/c1-socle.json` ; le SVG est un XML valide

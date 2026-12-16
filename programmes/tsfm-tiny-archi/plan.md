@@ -1,435 +1,283 @@
-# Programme : Architecture d'un squelette transformer pour un TSFM énergie léger et multi-échelle (rodage « Tiny »)
+# Programme : Squelette transformer pré-entraînable pour un modèle de fondation énergie léger (projet A) — v4
 
-- Slug : `tsfm-tiny-archi` · Statut : validé (v3.7)
-- Créé le : 2026-12-14 · Dernière mise à jour : 2026-12-15
-- Demande d'origine : annexe A (première demande) et annexe B (corrections et réponses de l'utilisateur)
+- Slug : `tsfm-tiny-archi` · Statut : **validé (v4, 2026-12-16)**. Le texte intégral de la v3.7 reste dans l'historique git
+  (commit 3e5ecde, `programmes/tsfm-tiny-archi/plan.md`).
+- Date : 2026-12-16 · Base : `plan.md` v3.7 (commit 3e5ecde)
+- Demande de révision : annexe A ; validation et modifications de l'utilisateur : annexe B ; demande d'origine (v0) :
+  annexe C
 
 ## 1. Objectif et livrables
-
-**Objectif.** Figer, selon une démarche L → B → A, l'architecture d'un squelette transformer léger (≈ 2 M de paramètres)
-destiné à la prévision court terme de la consommation à plusieurs niveaux d'agrégation spatiale : sous-compteur / résidu,
-bâtiment, poste. Ce dépôt est un bac à sable (données synthétiques, CPU local). Le plan est écrit pour être transposé au
-TSFM « Tiny » (AI.Grids, Pipeline B de la thèse), sur données réelles et sur Jean Zay.
-
-Ce programme **ne traite pas** le dimensionnement : une étude séparée, menée ensuite, fixera la taille à architecture,
-horizon (48) et contexte (336) figés ici. Il ne produit **aucune** affirmation sur « l'architecture d'un TSFM
-généraliste ». Toute affirmation A est conditionnelle : échelle ≈ 2 M (contrôle à ≈ 1 M), corpus synthétique D, ratio
-tokens/paramètres déclaré, ordre des axes (P3).
-
-**Exigences d'architecture qui valent pour tous les cycles** (annexe B §0)
-- **Backbone interchangeable** : tokenisation (patchs, normalisation par instance sur le contexte seul, encodages
-  calendaires), tête quantile (9 quantiles) et loss pinball sont communes. Le backbone est un module remplaçable, pour
-  qu'un jumeau MLP-Mixer (type TTM) puisse suivre plus tard la même méthodologie.
-- **Canal de covariables futures connues** présent mais désactivé (DR et météo viendront plus tard), pour éviter une
-  refonte à ce moment-là.
-- **Device paramétrable** : le code ne fait aucune hypothèse sur le matériel, pour passer sur GPU sans modification.
-- **Trajectoire** : multi-échelle (ce programme), puis multi-tâches ENR, puis multimodal. La solution retenue pour l'axe (c)
-  doit pouvoir s'étendre à des tâches hétérogènes.
+**Objectif.** Concevoir, justifier, implémenter, tester et livrer un squelette transformer **vierge et
+pré-entraînable** pour un modèle de fondation de 1 à 10 M de paramètres, spécialisé énergie (in-domain,
+multi-échelle). Il est conçu avec pour objectifs la souveraineté (code et données maîtrisés, licence Q-v4-7) et la
+frugalité. Ces objectifs sont rapportés par des coûts mesurés (paramètres, FLOPs par forward, temps par pas sur CPU),
+pas par des qualificatifs. Le programme **ne produit aucune conclusion comparative** : les comparaisons (benchmark B,
+ablations A, affirmations E2 à E11) passent au **projet B** (dépôt séparé), qui installe ce squelette depuis un tag Git.
 
 **Livrables**
-1. Des notes dans `notes/` : littérature classée par force de preuve, définition de l'axe (a), fiches des modèles B.
-2. Le socle : générateur hiérarchique synthétique ; protocole d'évaluation (métriques par niveau, bootstrap hiérarchique
-   par blocs, fonction de décision, cohérence) ; réconciliation sur la médiane ; **journal de runs** réutilisable par
-   l'étude de dimensionnement.
-3. Un squelette de référence, avec la mesure de l'effet minimal détectable, et le benchmark B (zero-shot et références
-   entraînées en domaine).
-4. Les ablations A (axes c, b, a), le 2×2 conditionnel c × b, un contrôle d'échelle, et une **évaluation finale unique
-   sur le test**.
-5. Un rapport `/analyse` par cycle et une décision finale : la configuration figée pour l'étude de dimensionnement.
+1. Socle réduit : générateur synthétique v2, splits et garde du test, J-1 et J-7, métriques minimales, runner et
+   `runs.csv`, **schéma de données canonique** (C1').
+2. **Dossier de conception** : une fiche de décision par composant, chacune avec son niveau de preuve explicite (C2').
+3. Package : `nn.Module` + `PyTorchModelHubMixin`, chaque option étant un réglage de config, avec les tests unitaires
+   et le coût mesuré par option (C3').
+4. Vérification de fonctionnement sur le corpus synthétique. Boucle de pré-entraînement testée sur 2 jeux canoniques
+   hétérogènes ; agrégation des gradients et partage du sampler vérifiés en DDP `gloo` à 2 processus CPU ; NCCL et
+   multi-nœud non testés (C4').
+5. Tag `v0.1`, fiche du modèle et **contrat avec le projet B** (`docs/contrat-projet-B.md`) (C5').
+
+**Exigences d'architecture** (reprises de v3.7 §1, avec un changement)
+- Backbone interchangeable (jumeau MLP-Mixer ultérieur) ; tokenisation, tête quantile (9) et loss pinball communes.
+- **Changement v4** : le canal de covariables (passées et futures connues : DR, météo, calendrier) devient un
+  **élément obligatoire** de l'architecture, désactivable par config, et non plus un canal « désactivé ». Finalité :
+  une prévision
+  *flexibility-aware*. C'est un objectif de conception : aucune formulation de résultat n'en sera tirée.
+- Device paramétrable ; torch pur (API du mixin vérifiée, spec C1 §2 q0).
 
 ## 2. Questions de recherche
-- **Q1 (L)** : que montrent les ablations publiées par les auteurs (Chronos-2, TimesFM-3, Toto-2.0, Moirai 2.0, TiRex,
-  TTM-r2, travaux de prévision hiérarchique neuronale) sur les choix suivants : masque causal ou bidirectionnel ;
-  décodage autorégressif ou en une passe ; attention de groupe ou inter-séries ; apprentissage conjoint de plusieurs
-  niveaux d'agrégation ? Pour chacune : un seul facteur varie-t-il, à budget égal, et à quelle échelle ?
-- **Q2 (B)** : sur D, en zero-shot, quels scores les TSFM existants obtiennent-ils à chaque niveau, en mode univarié et en
-  mode groupé par sous-arbre ? Comment se situent-ils par rapport aux références entraînées en domaine (squelette,
-  LightGBM) ?
-- **Q3 (A, axe c)** : à FLOPs d'entraînement égaux et à tokens par niveau égaux, un modèle multi-tâches unique pour tous les niveaux
-  fait-il mieux (WQL) que trois modèles par niveau ? Ensuite, sur l'architecture retenue, une réconciliation a posteriori
-  de la médiane (BU, MinT) améliore-t-elle le MASE et la cohérence ?
-- **Q4 (A, axe b)** : à budget égal, ajouter une attention de groupe à l'attention temporelle améliore-t-il le WQL ? Si le
-  2×2 est déclenché, quelle est la meilleure des 4 cellules ?
-- **Q5 (A, axe a)** : sur le facteur désigné en C0 (masque causal/bidirectionnel **ou** décodage AR/une passe, l'autre
-  restant fixé), y a-t-il un effet à budget égal ?
-- **Q6 (A, M1)** : l'effet de l'axe désigné à l'avance (§4) se maintient-il à ≈ 1 M ?
+- Q1 : Pour chaque composant, quelle valeur de référence et quelles options exposer, et sur quel niveau de preuve
+  repose chaque choix (ablation publiée forte ou faible, analogie de domaine, intuition) ?
+- Q2 : Le squelette implémenté respecte-t-il ses invariants : formes, absence de fuite du futur, isolation des
+  groupes, causalité du masque causal, respect de la disponibilité des covariables, décompte des paramètres et des
+  FLOPs ?
+- Q3 : Sur le corpus synthétique D, pour chacune des seeds de la référence, le WQL relatif à J-7 est-il < 1 à chaque
+  niveau sur **val-A** ? Chaque option s'entraîne-t-elle sans divergence ? Il s'agit d'un **test de fonctionnement**,
+  pas d'une mesure de performance ni d'un classement.
+- Q4 : Le contrat (schéma canonique, métriques de référence, format de `runs.csv`, versionnement) suffit-il pour
+  que le projet B branche un jeu réel sans modifier A ?
 
-## 3. Corrections méthodologiques
-| # | Problème relevé | Correction proposée | Décision de l'utilisateur |
-|---|---|---|---|
-| M1 | Les conclusions dépendent de l'échelle | Affirmations A conditionnelles ; comparaison refaite à une 2e taille pour un axe | Acceptée. Volume de données fixe. Toto-2.0 sert de repère d'échelle en L. **Voir P1** pour la 2e taille |
-| M2 | Pas de critère de décision | Critère fixé avant tout run (§4) | Acceptée |
-| M3 | « Budget égal » non défini | Paramètres ±5 %, mêmes tokens, FLOPs rapportés, contrôle à FLOPs égaux si l'écart dépasse 20 % | Acceptée. En plus : même budget de réglage pour chaque bras (sweep LR à 3 valeurs, sélection sur val-A, seed fixe), puis 5 seeds au meilleur LR |
-| M3+ | Ajout de l'utilisateur | **Journal de runs** unique : config, nombre de paramètres, tokens vus, ratio tokens/paramètres, FLOPs, temps réel, matériel, seed, LR, métriques par niveau ; format repris par l'étude de dimensionnement | Ajout de l'utilisateur |
-| M4 | Zero-shot et entraînement en domaine mélangés | B sert de repère, les protocoles sont rapportés côte à côte | Acceptée. Ajout de modèles pré-entraînés de taille comparable (Toto-2.0-4m/22m, TTM-r2 ≈ 1 M) **comme repères de systèmes**. Leur comparaison avec le squelette entraîné en domaine n'attribue l'écart ni au pré-entraînement ni à la taille (B). Une telle attribution demanderait une ablation A (même squelette, avec ou sans pré-entraînement), hors périmètre |
-| M5 | Contamination | Test principal sur données synthétiques | Acceptée. Pour les jeux réels futurs : TSFMAudit |
-| M6 | Pas de baseline de réconciliation | Réconciliation comparée au multi-tâches, mesure de cohérence | Acceptée, point central. Réconciliation et cohérence ‖S·ŷ_bas − ŷ_agrégé‖ normalisée **sur la médiane** seulement ; réconciliation probabiliste hors périmètre. **Voir P2** |
-| M7 | OFAT ignore les interactions | 2×2 conditionnel c × b | Acceptée |
-| M8 | Puissance statistique | 5 seeds, test apparié | Acceptée. Bootstrap par **blocs de jours contigus** ; voir §4 « Inférence » et le contrôle de l'effet minimal détectable en C2 |
-| M9 | Versions incertaines | Vérification en C0 | Correction de l'utilisateur : TimesFM-3 (Google Research, 31/08/2026, 330 M, decoder-only, multivarié, covariables, poids non commerciaux à signaler) ; Toto-2.0 (Datadog, mai 2026, de 4 M à 2,5 Md). C0 revérifie |
-| M10 | Dépendances | Extra `[tsfm]`, smoke run sans torch | Acceptée. toto2 demande Python ≥ 3.12 (environnement : 3.13). Environnement séparé si nécessaire |
-| **P1** | 2e taille ×4 (≈ 8 M) incompatible avec le CPU (runs > 10 min, plafond de 10 h). 0,5 M (÷4) sortirait de la gamme Tiny (1 à 10 M) | Contrôle à **≈ 1 M (÷2)**, dans la gamme. Contrôle ×4 vers le haut sur Jean Zay avec l'étude de dimensionnement. Conséquence écrite à l'avance : si l'effet ne se maintient pas, le choix est marqué « dépendant de l'échelle, à retester dans l'étude de dimensionnement » | **Acceptée.** Le contrôle à ≈ 1 M vérifie la **stabilité du classement vers le bas**, pas son extrapolation vers le haut. Le contrôle ×4 (≈ 8 M, Jean Zay) est un **point ouvert explicite** (§7). E6 à E10 restent conditionnées à ≈ 2 M |
-| **P2** | Le WQL n'est pas défini pour une médiane réconciliée. Mélanger les métriques rendrait la décision de C3 ambiguë | Séparer **deux décisions** dans C3. (i) Architecture (partage ou par niveau) : sur le **WQL**, bras non réconciliés, comme pour b et a. (ii) Post-traitement (aucun / BU / MinT), appliqué aux **deux** architectures : sur le **MASE de la médiane**, avec la cohérence rapportée. Si une réconciliation est retenue, l'architecture figée produit ses quantiles non réconciliés et une médiane réconciliée, déclarée comme telle (les quantiles ne sont pas cohérents). La translation des quantiles est rapportée à titre exploratoire seulement | **Acceptée.** La cohérence entre niveaux est rapportée **avec et sans** réconciliation, pour les deux architectures |
-| **P3** | Les axes b et c sont testés avec (a) fixé : résultats conditionnels | Valeur de référence de (a) fixée en C0, conditionnalité écrite dans E6 à E9. Proposition : bidirectionnel, en une passe (type Chronos-2), **par simplicité**. L'argument « évite l'accumulation d'erreur AR » est à étayer en C0 (niveau L, en précisant si une ablation publiée le montre) ou à retirer | **Acceptée** (confirmation en C0). **Confirmée en C0 (2026-12-14)** : axe (a) = masque causal vs bidirectionnel ; décodage fixé en une passe avec tokens futurs masqués ; référence = bidirectionnel. Justification révisée : pas « par simplicité », mais (i) ablations partielles TiRex et Kairos en faveur d'une passe (L faible, gain surtout aux horizons longs), (ii) coût d'inférence, (iii) seule valeur compatible avec les deux masques. L'argument « évite l'accumulation AR » est conservé au niveau L faible, limité aux horizons longs (`notes/tsfm-masque-decodage.md`) |
-| **P4** | En multi-tâches, la pondération et l'échantillonnage des niveaux peuvent favoriser un bras | Même nombre de tokens **par niveau** dans les bras 1 et 3 (1/3 du budget par niveau, échantillonnage stratifié par niveau). Loss en moyenne des pertes moyennes par niveau. Non réglé. Condition déclarée : le niveau poste ne compte que 12 séries, ce qui avantage structurellement le partage | **Acceptée**, avec un **suivi de la loss de validation (val-A) par niveau** dans le bras multi-tâches : le suréchantillonnage des 12 séries poste peut conduire à du surapprentissage à ce niveau, à signaler dans E6 s'il est observé |
-| **P5** | *(bloquant du relecteur)* Décider C3 à C5 sur le test violerait « le test ne sert qu'à l'évaluation finale » | Validation coupée en deux. **val-A** : sweep LR, résidus pour MinT, early stopping éventuel. **val-B** : application du critère §4 pour toutes les décisions (C3, C4, 2×2, C5). **Test** lu **une seule fois**, à la fin de C5, toutes décisions figées, pour rapporter E6 à E11 | **Acceptée** |
-| **P6** | Saisons des splits non définies : val et test risquaient de tomber hors chauffe | Début le **2025-05-01**, 730 jours. Train : 2025-05-01 → 2026-09-30 (518 j, un hiver complet). val-A : 2026-10 (31 j, mi-saison). val-B : 2026-11-01 → 2027-01-15 (76 j, chauffe). Test : 2027-01-16 → 2027-04-30 (105 j, chauffe puis fin de chauffe) | **Acceptée.** Les affirmations A déclarent que leurs conclusions valent **pour la saison de chauffe** |
-| **P7** | Effet minimal détectable inconnu : avec environ 76 jours de val-B, un écart de 2 % pourrait être indétectable, et toutes les ablations finiraient « non concluantes » | **4 origines par jour** (00:00, 06:00, 12:00, 18:00) sur val-B et test, bootstrap par blocs de jours. L'effet minimal détectable est mesuré en C2 sur les 5 seeds de référence. S'il dépasse 2 %, révision avant C3 (plus de seeds, ou seuil revu) | **Acceptée**, avec la règle de repli de la porte C2 (voir C2) |
-| **P8** | ≈ 2 M paramètres en ≈ 5 à 10 min CPU, c'est probablement ≪ 1 token par paramètre : un sous-entraînement marqué peut inverser les classements | Ratio tokens/paramètres journalisé. Courbe d'apprentissage de la référence en C2. Dans chaque ablation, contrôle de stabilité du classement à ×2 tokens (1 seed par bras). Condition écrite dans E6 à E10. Sinon : réduire la taille de référence ou allonger les runs au-delà de 10 min avec accord | **Acceptée** |
-| **P9** | Lien avec les règles du dépôt : `data.md` impose `make_household_load` ; `compute.md` réserve `experiments/registry.csv` au runner | C1 met à jour `data.md` (générateur hiérarchique autorisé, **avec votre accord**). Le journal est un **nouveau fichier `experiments/runs.csv`**, une ligne par run, écrit par le runner seul. `registry.csv` reste une ligne par expérience. Également : préciser dans `data.md` que la normalisation **par instance sur le contexte seul** est autorisée (aucune fuite, mais contraire à la lettre de « stats sur le train ») ; inscrire l'extra `[tsfm]` (torch, lightgbm, paquets des modèles) dans `compute.md` | **Acceptée** pour les trois mises à jour de règles (générateur hiérarchique et normalisation par instance dans `data.md`, extra `[tsfm]` dans `compute.md`) |
-| **P10** | *(relecture tour 2)* À paramètres totaux égaux et tokens par niveau égaux, le bras « par niveau » (3 × ≈ 0,67 M, T/3 tokens chacun) consomme ≈ **1/3 des FLOPs** du bras multi-tâches | Défaut : comparer à **paramètres égaux, FLOPs ≈ 1/3**, condition écrite dans E6. Option : un bras par niveau à FLOPs égaux (×3 tokens), ≈ +0,7 h. Réduction à ≈ 0,67 M par **d_model** (profondeur, têtes, rapport d_ff/d_model fixés) ; LR : sweep de 3 valeurs **par bras** (v3.1) | **Refusée → FLOPs égaux retenus (+0,7 h).** À paramètres égaux, le multi-tâches aurait ≈ 3× plus de capacité par série que chaque modèle par niveau, et un gain ne serait pas attribuable au partage. Chaque modèle par niveau a donc **la taille de la référence (≈ 2 M)**, avec T/3 tokens chacun (mêmes tokens par niveau, FLOPs totaux égaux, paramètres totaux ×3 déclarés). La comparaison à paramètres égaux (3 × ≈ 0,67 M, réduction par d_model) n'est faite **qu'après C5, si le budget le permet**, comme contrôle secondaire |
+## 3. Corrections méthodologiques (examen de la demande v4)
+| # | Problème relevé | Pourquoi c'est important | Correction proposée | Coût | Décision |
+|---|---|---|---|---|---|
+| V4-M1 | **Classement implicite en C4'.** Des courbes de loss par option, ou une référence ajustée après avoir vu C4', deviennent de fait une comparaison sur val, sans protocole (une seed, pas d'IC) | Contredit « aucune conclusion comparative » ; biaise le projet B, qui hériterait d'une référence choisie sur nos données | Valeurs de référence **figées dans C2' avant tout entraînement**. V4 se lit sur **val-A** : val-B et le test restent intacts pour B. Pour les options (V5), le runner n'écrit **que des diagnostics de loss d'entraînement** (métriques val vides, `arm = functional_check`). C4' ne rapporte que réussi / échoué par critère. Le contrat déclare que ces lignes n'ont aucune valeur comparative. Toute modification de la référence après C4' passe par `/programme réviser` | Nul | **acceptée** |
+| V4-M2 | **Fuite par le canal de covariables futures connues.** Une covariable observée seulement dans le passé (température mesurée), traitée comme connue dans le futur, fuit. Une « prévision » météo parfaite (oracle) rend le canal trivialement utile | Le canal est désormais obligatoire et sera réutilisé par B sur données réelles | **Disponibilité datée** : chaque valeur de covariable porte un `issue_time` (instant où elle est connue). Le masque du modèle se construit à partir de (origine, `issue_time`) : une valeur est utilisable si `issue_time` ≤ origine. Les covariables prévues (météo) sont stockées **par millésime**, avec une erreur qui croît avec l'échéance. Tests de perturbation, paramétrés sur {masque causal / bidirectionnel} × {groupe on / off} × {covariables on / off} : (i) le futur de la cible et des valeurs non encore émises est sans effet ; (ii) une valeur émise après l'origine (`issue_time` > o) est sans effet ; (iii) les valeurs au-delà de o + 48 sont sans effet ; (iv) les statistiques de normalisation des covariables ne dépendent que du contexte ; (v) dans l'attention de groupe, les tokens futurs d'une covariable non disponible sont masqués. Test de branchement : sur une covariable synthétique construite pour être informative, la loss d'entraînement est inférieure d'au moins 5 % à celle du contrôle permuté (test unitaire, seed fixée), **sans aucune affirmation sur l'apport des covariables en prévision** | ≈ 1 tâche de tests en C3' ; covariables synthétiques (Q-v4-1) | **acceptée** |
+| V4-M3 | **« Le générateur produit déjà ce schéma » : inexact.** `HierData` a un `series_id` opaque, un niveau, un parent et des horodatages, mais pas de format long, pas de covariables exposées, pas de version de schéma | Le contrat avec B repose sur ce schéma | Nouvelle tâche C1' : schéma canonique **0.x sans covariables** (`schema_version`), validateur, conversion `HierData.model_view()` → schéma. Les covariables (avec `issue_time`) entrent en **version mineure après la fiche C2' sur les covariables** (V4-M10). Cas refusés par le validateur, énumérés : parent manquant ; cycle dans la hiérarchie ; doublon de timestamp ; niveau incohérent avec le parent ; timestamp naïf (sans fuseau) ; fréquence non déclarée ou irrégulière ; cohérence hors tolérance déclarée | ≈ 1 tâche | **acceptée** |
+| V4-M4 | **Fiches de C2' sans règle de choix de la référence.** Une fiche « justifiée » par intuition peut être lue comme une preuve | Règle de `methodo.md` sur les affirmations causales | Chaque fiche : valeur de référence, options exposées, **règle de choix** (ablation publiée à budget égal > ablation partielle > analogie de domaine > coût et simplicité > intuition), **étiquette de preuve** (L-fort, L-faible, analogie, intuition), aucun verbe causal sans L-fort, ce que B devra tester (affirmation A future), coût. Relecture par `reviewer-programme` avec la consigne de vérifier la cohérence étiquette / formulation | Nul | **acceptée** |
+| V4-M5 | **Notes de C0 incomplètes pour C2'.** C0 couvre le masque et le décodage, l'attention de groupe et la tête multi-niveaux, et les modèles B. Ne sont pas couverts : covariables, encodage positionnel, normalisation, objectif de pré-entraînement, dimensionnement, mélange de données | Une fiche ne peut pas déclarer un niveau L sans lecture | C2' commence par 3 `/research` (inputs pré-rédigés au §6) | ≈ 2 à 3 h d'agents, aucun calcul | **acceptée** |
+| V4-M6 | **« Prêt pour DDP » invérifiable** sur une seule machine CPU | Le code ne doit pas changer pour Jean Zay | Test DDP en backend `gloo`, 2 processus CPU : gradients agrégés égaux (à tolérance déclarée) à ceux d'un processus unique sur le batch concaténé ; lancement par `torchrun` documenté | < 1 min de calcul | **acceptée** |
+| V4-M7 | **Décisions antérieures** (P3 : masque bidirectionnel en référence, décodage en une passe ; P = 16 ; contexte 336 et horizon 48 ; design de l'attention de groupe ; plongement de niveau ; pondération P4) | Les abandonner en silence contredirait C0 ; les garder comme « résultats » serait faux | Reprises comme **valeurs de référence de conception** (étiquette : L-faible ou analogie, d'après les notes de C0), à confirmer fiche par fiche en C2'. Elles sont aussi transférées à B (`notes/transfert-projet-B.md`) | Nul | **acceptée** |
+| V4-M8 | **Spec C1 en cours à réduire** | T5, T6, T9 et la partie B de T8 sortent du périmètre | Amender `specs/c1-socle.md` après validation de la v4 : retirer T5, T6 et T9 ; **garder de T8** `torch_utils.py` (H23), l'extra `[tsfm]` et les versions épinglées de H22 restreintes à torch, `huggingface_hub` et `safetensors` ; retirer de T8 les adaptateurs et tests des modèles B ; amender T2-CA4 (plus de T5 ni T6), T7-CA5 (colonnes, voir V4-M11) ; ajouter le schéma canonique 0.x (V4-M3). Les covariables synthétiques ne sont **pas** ajoutées en C1' (V4-M10) | Amendement de spec ; T1 non touché | **acceptée** |
+| V4-M9 | **Décisions antérieures contredites par le canal de covariables obligatoire** : D5 (jours fériés non exposés), H6 (température jamais exposée), H9 (événements jamais exposés), spec §5 et §4bis (covariables hors périmètre, pas de DR), v3.7 §4 « Covariables : aucune » et « encodages calendaires identiques dans tous les bras » | Les reprendre telles quelles (§4.1) contredirait le changement v4 ; les abandonner en silence aussi | **Maintenues pour C1'** : T1 reste bit à bit inchangé ; le corpus D de base n'expose aucune covariable ; les décisions de C1' sont prises sans covariables. **Amendées à partir de C2'/C3'**, par un flux dédié et désactivé par défaut (Q-v4-1) : jours fériés → covariable calendrier `known_future` (émise à l'avance, publique) ; température → **base d'une covariable météo prévue par millésime, avec erreur** (jamais exposée telle quelle : ce serait un oracle) ; DR → voir Q-v4-1. Les événements rares (H9) restent non exposés. Les encodages calendaires (heure, jour) restent identiques pour toutes les configurations | Nul en C1' ; tâche « covariables synthétiques » en C3' | **acceptée** |
+| V4-M10 | **Ordre « cartographie après code » pour les covariables** : le schéma avec covariables serait figé en C1', avant la `/research` sur les covariables de C2' | Règle « la cartographie précède tout code » | Option (b) du relecteur : schéma 0.x **sans covariables** en C1', covariables ajoutées en version mineure (0.(x+1)) en C3', après la fiche « canal de covariables » | Nul | **acceptée** |
+| V4-M11 | **Contrat avec B insuffisant pour un jeu réel** : niveaux `poste`, `batiment` et `bas` codés en dur dans `runs.csv` et dans l'agrégation (H18) ; fréquence, fuseau, changement d'heure, valeurs manquantes, cohérence inexacte, splits propres à chaque jeu non traités ; `runs.csv` non versionné | Q4 ; V7 | Le contrat déclare : nombre de niveaux variable (`level_names` en métadonnée) ; horodatage UTC obligatoire ; fréquence déclarée ; NaN autorisés avec masque ; tolérance de cohérence déclarée ; splits fournis par l'utilisateur (échelle du MASE sur le train du jeu). `runs.csv` passe à des **métriques au format long** (`metric`, `level`, `value`) dans un fichier `runs_metrics.csv` lié par `run_id`, avec `runs_format_version`. V7 devient un test de consommateur minimal hors dépôt (voir §5) | ≈ 1 tâche en C1' (format de `runs.csv`) ; contrat en C5' | **acceptée** |
+| V4-M12 | **Divergence d'une option confondue avec le LR** : toutes les options tournent au LR de la référence, sans sweep | Étiqueter une option « expérimentale » biaiserait B | Règle déclarée à l'avance : en cas de divergence, **un seul nouvel essai à LR/3**, puis l'étiquette « non vérifiée au LR de référence (LR = …, seed s ; nouvel essai à LR/3 : réussi / échoué) », jamais « expérimentale ». La fiche transmise à B précise que le LR n'a pas été réglé par option | ≤ 1 run par option divergente | **acceptée** |
+| V4-M13 | **Boucle multi-jeux non vérifiée** ; stratification par niveau non définie pour des niveaux hétérogènes | Livrable 4 | V8 en C4' : chargeur sur 2 jeux canoniques hétérogènes (D à la seed 0, plus le jeu D2 défini en V8, au pas de 30 min, sans covariable) ; proportions d'échantillonnage conformes à la fiche « mélange de données » (tolérance déclarée) ; aucune fenêtre ne traverse une frontière de split ; les groupes restent internes à un jeu ; stratification définie **par jeu puis par niveau** | < 1 min de calcul | **acceptée** |
+| V4-M14 | **Le DR change la cible** (DR rendu réaliste par l'utilisateur, voir Q-v4-1) : il contredit « D inchangé bit à bit » (relecture tour 2, N1) | Un second corpus implicite, non spécifié | Corpus distinct **`D-cov`**, produit par un flux dédié : l'effet du DR s'applique aux sous-compteurs du bas (prises et chauffage), puis on ré-agrège avec des sommes exactes. Covariables portées par le **poste** (DR, météo) et communes (calendrier). Le test bit à bit porte sur **D**, que le canal ne modifie pas. V4 se lit sur D seul | ≈ 1 tâche en C3' | **acceptée** |
+| V4-M15 | **Millésimes fabriqués par origine** : le test de non-fuite ne peut pas discriminer (N2) | Sur données réelles, B rencontrera des émissions à heures fixes | Millésimes météo sur une **grille fixe** (4 par jour : 00:00, 06:00, 12:00, 18:00), chacun couvrant 72 h. L'erreur est un AR(1) le long de l'échéance (φ = 0,9), d'écart-type croissant de 0,5 °C à 2,5 °C entre 0 et 72 h d'**échéance réelle** (horodatage − `issue_time`). Règle de sélection : **dernier millésime avec `issue_time` ≤ origine** ; une échéance qui ne couvre pas o + 48 est masquée. La température **observée passée** est exposée comme `past_only`, avec `issue_time` = horodatage + 1 h (latence). Le test (ii) inclut une origine entre deux émissions et un cas d'échéance trop courte | Inclus dans la tâche « covariables synthétiques » | **acceptée** |
+| V4-M16 | **Pas de fiche « optimisation et budget d'entraînement »**, alors que V4, V5 et V4-M12 en dépendent (N3) | Dépendance envers un résultat non planifié | Fiche ajoutée au lot 2 de C2' : LR, schedule, warmup, taille de batch, clipping, tokens par run, avec une étiquette réaliste (analogie ou intuition). Le critère V5 est précisé avec elle (norme du gradient mesurée **avant** clipping) | Inclus dans C2' | **acceptée** |
+| V4-M17 | **Seconde fréquence introduite sans fiche** (N4) | La décision v3.7 « multi-échelle : spatiale seulement, pas de 30 min » disparaissait sans mention | **Décision maintenue** : pas de 30 min seulement dans A v0.1. Les jeux de V7 et V8 sont au pas de 30 min. Le multi-fréquence devient un point ouvert (pour B et une version ultérieure) ; la fréquence est déclarée dans le schéma et vérifiée égale à 30 min par le modèle | Nul | **acceptée** |
+| V4-M18 | **Corpus d'entraînement de C4' non défini** (N6) | Le canal obligatoire ne serait jamais entraîné de bout en bout | Référence (V4) entraînée sur **D seul**, canal désactivé. Le mélange de V8 fait l'objet d'un run séparé, court, sans métrique val. L'option « covariables activées » est entraînée sur **`D-cov`** dans V5 (1 seed, diagnostics de loss seulement) | Inclus dans le budget de C4' | **acceptée** |
+| V4-M19 | **Gain suspect** absent de V4 (m1, `methodo.md`) | Garde-fou de la v3.7 | Si le WQL relatif est < 0,7 à un niveau, V4 n'est pas déclaré réussi avant une vérification de fuite (tests de perturbation relancés sur le checkpoint) | Nul | **acceptée** |
 
 ## 4. Inputs validés
-Réponses et valeurs par défaut acceptées, réutilisées par `/spec` : ne pas reposer ces questions. Les lignes marquées (P…)
-dépendent d'une proposition encore à décider.
-
+### 4.1 Repris de v3.7, toujours valables pour A
 | Rubrique | Valeur | Source |
 |---|---|---|
-| Cadre | Bac à sable : synthétique, CPU local, plan transposable. Jean Zay réservé à la suite. Aucune donnée confidentielle | utilisateur |
-| Hiérarchie | Poste → bâtiment → {sous-compteurs + 1 nœud résidu « non sous-compté »}, avec des sommes exactes. **≥ 8 postes**. **Option A retenue** : 12 postes × 6 bâtiments × (3 + 1) = **372 séries**. L'option B (8 × 12 × 4 = 488) n'est plus à implémenter, sauf si le coût mesuré en C1 rend A impraticable (alors `/programme réviser`) | utilisateur |
-| Hétérogénéité | Profils résidentiel et tertiaire ; thermosensibilité via une température synthétique, générée et stockée mais **non fournie** aux modèles | utilisateur |
-| Période, splits (P6) | 2025-05-01 + 730 j ; train / val-A / val-B / test contigus, dates au §3 P6 ; identiques pour toutes les séries | P6 |
-| Usage des splits (P5) | val-A : LR et résidus MinT ; val-B : toutes les décisions ; test : une seule lecture, en fin de C5 | P5 |
-| Multi-échelle | Spatiale seulement, pas de 30 min | utilisateur |
-| Contexte / horizon | 336 / 48, figés et repris par l'étude de dimensionnement ; horizon d'une semaine reporté (limite) | utilisateur |
-| Axe (a) (C0) | Masque causal vs bidirectionnel ; **référence : bidirectionnel** ; décodage fixé en une passe avec tokens futurs masqués ; seules les positions futures sont supervisées dans les deux bras (objectif et supervision fixés) | utilisateur (C0) |
-| Taille de patch | **P = 16** en entrée et en sortie, dans tous les bras (21 patchs de contexte, 3 patchs de sortie ; valeur de Chronos-2). Contrôle de robustesse à P = 8 **non retenu** (point ouvert, §7) | utilisateur (C0, 2026-12-15) |
-| Attention de groupe (C0) | Design Chronos-2 : masque 2D construit à partir d'un `group_id` ; alternance attention temporelle / attention de groupe **à chaque bloc** ; RoPE dans le temps seulement, aucun encodage de position dans le groupe ; groupes de tailles hétérogènes dans un même batch ; l'attention de groupe s'applique aussi aux patchs futurs masqués. Groupes du plan inchangés (C4). **Limites déclarées** : biais d'attention parent/enfant et autres cadences (Toto 11:1, Toto 2.0 en dernière couche) hors périmètre | utilisateur (C0) |
-| Tête multi-niveaux (C0) | Plongement de niveau additif sur les tokens ; normalisation par instance sur le contexte seul ; pinball 9 quantiles. Pondération P4 **déclarée comme condition** (aucune comparaison contrôlée publiée) | utilisateur (C0) |
-| Estimation MinT (C0) | **Validée par l'utilisateur (2026-12-15), sous réserve de la vérification de l'estimateur en C0 3/4.** Résidus de la médiane (y − q0,5) de **chaque bras et chaque seed**, sur val-A (31 origines à 00:00 × 48 pas), vecteurs de 372 séries. **Normalisation par pas** : avant regroupement, les résidus du pas h sont divisés par leur échelle k̂_h = RMS des résidus sur toutes les séries et toutes les origines à ce pas (un scalaire par h), ce qui applique W_h = k_h·W de façon cohérente et évite que les pas lointains dominent. **Regroupement des 48 pas** (31 × 48 = 1 488 vecteurs normalisés) → une seule matrice W par bras et par seed, la matrice de réconciliation étant invariante à k_h. **Corrélation entre pas** : taille effective entre 31 et 1 488, intensité de shrinkage probablement sous-estimée (déclaré dans E6b). Estimation par horizon écartée (31 vecteurs pour 372 séries). **Sensibilités, hors décision et sans correction de Holm supplémentaire** : (s1) λ estimé sur 31 vecteurs indépendants (un par origine) au lieu des 1 488 ; (s2) WLS à W diagonale (variances seules) ; (s3) estimation par tranche de 16 pas. Si le verdict de E6b diffère entre MinT-shrink et (s1) ou (s2), il est **rapporté comme non robuste**. **Précisions validées après vérification de l'estimateur (2026-12-15, `notes/mint-shrink-estimateur.md`)** : λ de Schäfer-Strimmer, cible diagonale, borné à [0, 1] (comme hts, fabletools, Nixtla) ; **pas de centrage des résidus** (moments bruts, division par n), ni pour MinT ni pour la sensibilité WLS (comme hts, fabletools, FoReco ; Nixtla centre) ; s1 = **médiane des 48 λ_h**, chaque λ_h calculé sur les 31 vecteurs indépendants du pas h, puis W = λ·diag(Ŝ) + (1 − λ)·Ŝ avec Ŝ sur les 1 488 vecteurs ; **contrôle de définie positivité** avec plancher de diagonale déclaré, **nombre d'activations du plancher journalisé par bras et par seed**. La normalisation par pas et le regroupement des horizons sont une **extension maison** (aucune référence ne le fait). Toute divergence entre cette procédure et une implémentation de référence (papier, Nixtla, hts / fable) est signalée à l'utilisateur | utilisateur (C0) |
-| Frontières des splits | **origine + horizon ≤ fin du split** : aucune cible ne déborde dans le split suivant (fenêtres d'entraînement dans le train, sweep LR et résidus MinT dans val-A, décisions dans val-B, rapport dans le test). Le contexte peut remonter dans les splits précédents (passé connu) | relecture tour 2 |
-| Origines (P7) | val-A : 1 par jour à 00:00 (sweep LR, résidus MinT). 4 par jour (00:00, 06:00, 12:00, 18:00) sur val-B et test, identiques pour tous les modèles. Pour B : **sous-ensemble fixe** (1 origine par jour à 00:00) sur val-B et sur le test ; les modèles A y sont aussi scorés pour la comparaison avec B (les décisions A restent prises sur les 4 origines/jour) | P7 |
-| Sortie | 9 quantiles (0,1 … 0,9) ; médiane = q0,5 | utilisateur |
-| Covariables | Aucune. Canal de covariables futures connues présent et désactivé. Encodages calendaires identiques dans tous les bras | utilisateur |
-| Fixés dans tous les bras | Patchs, normalisation par instance, tête quantile, loss pinball, calendaire, contexte et horizon, **batchs construits par sous-arbre de poste dès la référence C2** (même échantillonnage pour tous les bras de C3 à C5) | utilisateur + relecture |
-| Stratégie de référence | Multi-tâches (un modèle pour tous les niveaux, plongement de niveau, P4). Elle sert directement de bras 3 en C3 | relecture |
-| Métriques | **WQL** (9 quantiles), rapport WQL_modèle / WQL_J-7 par série. **MASE** sur la médiane, échelle = MAE du naïf saisonnier m = 336 (J-7) calculée **sur le segment train de chaque série** (définition classique, fixe, sans fuite), sans autre normalisation. **NRMSE** = RMSE / moyenne de y sur l'horizon, par série. Pour chaque métrique : moyenne géométrique sur les séries d'un niveau, puis moyenne géométrique des 3 niveaux (poids égal). Cohérence : ‖S·ŷ_bas − ŷ_agrégé‖₁ / ‖y_agrégé‖₁ sur la médiane, par niveau agrégé. **Erreur par pas d'horizon** (1 à 48) rapportée en plus du WQL (WQL par pas), pour tous les bras (décision C0) | défaut accepté + relecture + C0 |
-| Gain | g = 1 − score_variante / score_référence, calculé sur val-B (décision) puis sur le test (rapport final). La **référence** est toujours la configuration courante retenue (au départ, la référence C2 : multi-tâches, sans post-traitement, (a) à sa valeur C0, sans groupe) | défaut + relecture |
-| Inférence | Bootstrap hiérarchique apparié à **trois niveaux** : seeds (5, avec remise) × **postes (12 grappes, un poste tiré emporte son sous-arbre)** × **blocs de 2 jours** contigus non chevauchants (sensibilité : 7 jours) ; **≥ 5 000 tirages** ; IC à 95 % percentile ; p-valeurs bootstrap bilatérales pour Holm. Les mêmes tirages servent à tous les bras comparés. Blocs par split : val-A 16 (5 à 7 j), val-B 38 (11), test 53 (15) | relecture + utilisateur (v3.7, spec C1) |
-| **Critère** | **Retenu** si g_agrégé ≥ 2 % (estimation ponctuelle), borne basse de l'IC(g_agrégé) > 0, et aucun niveau en **dégradation avérée** (g_niveau < −2 % **et** borne haute de l'IC(g_niveau) < 0). **Rejeté** si la borne haute de l'IC(g_agrégé) < 0 ou si un niveau est en dégradation avérée. **Non concluant** sinon : on **garde la référence**, en le déclarant comme un choix par défaut et non comme une preuve. **FLOPs** : si l'écart dépasse +20 %, la décision se prend sur le contrôle à FLOPs égaux, sans rejet automatique | défaut accepté + utilisateur + relecture |
-| Comparaisons prédéclarées (variante vs référence) | C3 (i) : **par niveau (bras 1) vs multi-tâches (bras 3, réf.)**, WQL. C3 (ii) : sur l'architecture retenue, **BU vs aucun** et **MinT vs aucun** (réf.), MASE, correction de **Holm** sur ces 2 tests ; si les deux sont retenus, le plus grand g est pris (biais de sélection déclaré). C4 : avec groupe vs sans (réf.). C5 : alternative de l'axe (a) vs valeur C0 (réf.). Aucune autre paire n'est décisionnelle | relecture |
-| Effet minimal détectable | Test **A/A** : 5 seeds supplémentaires de la référence ; MDE = plus petit g détectable à 80 % de puissance, MDE(α) = (z₁₋α/₂ + z₀,₈₀)·σ̂_g ; **porte de C2 sur le WQL à α = 5 %** (C3 (i), C4, C5 : tests uniques) ; pour C3 (ii), MDE sur le MASE à α/2 (Holm, 2 tests) **calculé et rapporté, sans être une porte** (v3.7) d'après la distribution bootstrap de la différence A/A sur val-B. **Repli si MDE > 2 %**, dans l'ordre et dans la limite du budget : (1) 8 origines par jour (toutes les 3 h ; inférence peu coûteuse, mais gain limité par la corrélation intra-jour) ; (2) seeds portés à 10 ; (3) sinon, **seuil de décision relevé au MDE** et déclaré dans toutes les affirmations A. On ne lance jamais C3 avec un seuil indétectable | relecture tour 2 + utilisateur |
-| Contrôle ×2 tokens | 1 seed par bras, **diagnostic** (pas un résultat rapporté, justification methodo) : une instabilité n'est signalée que si le signe de g s'inverse **et** \|g×2\| > MDE. Runs à ×2 tokens autorisés jusqu'à 20 min | relecture tour 2 |
-| Seeds | Sweep LR à 3 valeurs (seed fixe, val-A), puis 5 seeds au meilleur LR. Zero-shot déterministe : 1 run (le dire). Zero-shot échantillonné : 1 seed, sauf Toto-2.0-22m sur 3 seeds pour vérifier que la variance d'échantillonnage est négligeable (justification écrite) | utilisateur + relecture |
-| Budget égal | Paramètres ±5 %, mêmes tokens (par niveau, P4), FLOPs rapportés. **Exception C3 (P10)** : FLOPs égaux et tokens par niveau égaux, paramètres totaux ×3 pour le bras par niveau. Règle d'ajustement : **largeur du FFN (d_ff)**, profondeur, d_model et têtes fixés | M3 + relecture |
-| Taille | Référence ≈ 2 M ; contrôle d'échelle à ≈ 1 M (P1 : stabilité du classement vers le bas uniquement ; ×4 = point ouvert), sur un axe **désigné à l'avance** : (c) s'il est retenu, sinon (b), sinon (a). Si aucun n'est retenu, pas de contrôle (le dire). Réduction par **d_model** (profondeur fixe) ; 3 LR + 5 seeds par bras ; même volume de tokens (le ratio tokens/paramètres double : déclaré). « **Maintenu** » = même verdict du §4 et g de même signe, IC rapporté | utilisateur + P1 + relecture |
-| Calcul | CPU local, device paramétrable ; ≈ 5 min visé, 10 min au maximum par run ; plafond du programme ≈ 10 h ; chaque lot est soumis avec une estimation mesurée | utilisateur |
-| Dépendances | Extra `[tsfm]` (torch CPU, paquets des modèles, lightgbm), environnement séparé si nécessaire ; smoke run sans torch | utilisateur |
-| Journal (P9) | `experiments/runs.csv` (une ligne par run, runner seul) | P9 |
-| Axes (priorité) | (c) > (b) > (a). Patching et loss fixés | utilisateur |
-| Benchmark B | **Liste confirmée en C0 (2026-12-15)** : Chronos-2, **Chronos-3-tiny** (≈ 24,7 M, `amazon/chronos-3-tiny`, mode texte non utilisé), TimesFM-3, Toto-2.0 (4m, 22m, 313m), TiRex si son coût CPU est raisonnable. Plus J-1, J-7, squelette de référence (en domaine) et LightGBM à lags (en domaine). Chronos-2, Chronos-3, TimesFM-3 et Toto en mode univarié **et** groupé par sous-arbre. **Retirés** : Moirai 2.0 (non installable sous Python 3.13) ; TTM-r2 (pas de contexte 336, donc information inégale, et pas de quantiles en zero-shot), qui reviendra avec le jumeau MLP-Mixer, hors de ce programme. Toto-2.0-4m reste le repère de taille comparable | utilisateur (C0) |
-| Contexte des TSFM | 336 pas pour tous (comparaison à information égale) ; si 336 n'est pas multiple de la taille de patch d'un modèle, padding à gauche selon la convention du modèle, documenté par modèle | relecture tour 2 |
-| Ordre de coupe (si budget) | **B est réduit avant toute ablation** (B est une référence non causale). 1. Sous-échantillon d'origines (ex. 1 jour sur 2) pour TimesFM-3 et Toto-313m : ces modèles sont comparés sur ce sous-échantillon, où **tous** les autres modèles sont aussi scorés ; 2. retrait de Toto-313m groupé, puis de TimesFM-3 groupé, puis de **Chronos-3-tiny groupé** ; 3. retrait de TiRex. **Chronos-3-tiny en mode univarié n'est jamais coupé** (modèle le moins coûteux de B, référence actuelle de la famille Chronos). Ensuite seulement : 2×2, puis contrôle ×2 tokens limité à l'axe (c). C3 et C4 ne sont jamais réduits pour faire place à B | utilisateur + relecture |
-| Contamination | Nulle par construction (synthétique). TSFMAudit pour le réel | utilisateur |
-| Licences | Vérifiées en C0 (`notes/tsfm-fiches-modeles-B.md`). TimesFM-3 : poids sous TimesFM Non-Commercial License v1.0, usage recherche autorisé, **ni redistribution des poids ou d'un dérivé (fine-tuning compris), ni production** : poids gardés dans un cache hors dépôt, jamais versionnés ni publiés. Chronos-2, Chronos-3, Toto-2.0 : Apache-2.0 ; TiRex : NXAI Community License ; LightGBM : MIT | utilisateur + C0 |
+| Cadre | Bac à sable : synthétique, CPU local, plan transposable ; Jean Zay plus tard | v3.7 |
+| Hiérarchie | Option A, 12 × 6 × (3 + 1) = 372 séries ; générateur v2 (spec C1 : H1 à H10, H3bis, H6bis, H7bis) | v3.7 + spec C1 (D1 à D8) |
+| Période, splits | 2025-05-01 + 730 j ; train / val-A / val-B / test contigus (P6), règle origine + horizon ≤ fin du split | v3.7 |
+| Origines | val-A : 1 par jour ; val-B et test : 4 par jour | v3.7 (P7) |
+| Contexte / horizon | 336 / 48 (figés pour le corpus D et la vérification ; le modèle les prend en config) | v3.7 |
+| Sortie | 9 quantiles (0,1 … 0,9) ; loss pinball | v3.7 |
+| Implémentation | torch pur, config en dataclass, safetensors, `PyTorchModelHubMixin` ; device paramétrable | v3.6 + spec C1 |
+| Reproductibilité torch | tolérances (a), (b) et (c) de la spec C1 ; aucune garantie entre machines | spec C1 |
+| Jours fériés | Présents dans les données, non exposés aux modèles **dans le corpus D de base** ; métriques hors jours fériés en sensibilité. Exposés comme covariable calendrier seulement par le flux de covariables de C3' (V4-M9) | spec C1 (D5) + V4-M9 |
+| Réalisation des données | Seed de données 0 ; H10 et T11 vérifiés aussi sur la seed 1 ; limite déclarée | spec C1 (D7) |
+| Calcul | CPU local ; ≈ 5 min visé, 10 min au maximum par run, sauf accord | v3.7 |
+
+### 4.2 Nouveaux (demande v4)
+| Rubrique | Valeur | Source |
+|---|---|---|
+| Périmètre | Projet A : conception, implémentation, tests, livraison ; aucune conclusion comparative | utilisateur (v4) |
+| Transfert | Benchmark B, T5, T6, C3 à C5, E2 à E11 → projet B, archivés dans `notes/transfert-projet-B.md` | utilisateur (v4) |
+| Taille | 1 à 10 M (gamme) | utilisateur (v4) |
+| Covariables | Canal obligatoire, désactivable ; passées et futures connues | utilisateur (v4) |
+| Dépendances | `[tsfm]` = torch, `huggingface_hub`, `safetensors` seulement | utilisateur (v4) |
+| Contrat avec B | B installe A depuis un tag Git (dépendance à sens unique). A définit le schéma canonique (identifiant opaque, niveau, parent, horodatage, cible, covariables passées et futures connues), les métriques de référence et le format de `runs.csv` | utilisateur (v4) |
+| Git | Commits « WIP » autorisés sur la branche de travail (jamais sur `main`), suivis du commit validé | utilisateur (v4) |
+| Métriques minimales | WQL relatif à J-7, MASE, cohérence, erreur par pas ; sensibilité hors jours fériés ; agrégation géométrique par niveau, puis entre niveaux, pour un nombre de niveaux quelconque | utilisateur (v4) + D5 + V4-M11 |
+
+### 4.3 Points tranchés
+Q-v4-1 à Q-v4-11 : tranchés le 2026-12-16, au §10.
+- **P = 16** n'est plus un input figé : c'est la valeur de référence de la fiche « tokenisation et patch » (V4-M7),
+  à confirmer en C2'.
 
 ## 5. Matrice de preuves
-Condition commune à tous les E de niveau A, dite « conditions D » : ≈ 2 M de paramètres, corpus synthétique D (hiérarchie
-retenue en C1), contexte 336, horizon 48, ratio tokens/paramètres déclaré, décision sur val-B, chiffres rapportés sur le
-test, **conclusions valables pour la saison de chauffe** (val-B et test en chauffe, P6). L'extrapolation au-dessus de ≈ 2 M
-n'est pas couverte (contrôle ×4 : point ouvert, P1).
+Le programme ne vise plus d'affirmation comparative. Deux types d'éléments :
+- **D (décision de conception)**, avec une étiquette de preuve. La catégorie « D » n'est pas un niveau L, B ou A :
+  c'est un choix déclaré. Les étiquettes possibles sont L-fort, L-faible, analogie et intuition.
+- **V (vérification)** : test de fonctionnement, réussi ou échoué, sans portée comparative.
 
-| # | Affirmation visée | Niveau | Cycle | Statut | Preuve |
+| # | Élément | Type et étiquette | Cycle | Statut | Preuve |
 |---|---|---|---|---|---|
-| E1 | « Les auteurs de M rapportent que [élément] aide, [à budget égal ou non], à l'échelle S » — une ligne par élément, avec sa classe de preuve | L | C0 | **fait** (C0) | `notes/tsfm-masque-decodage.md`, `notes/tsfm-groupe-hierarchique.md` |
-| E2 | « Le modèle M obtient en zero-shot un WQL relatif à J-7 de X au niveau k sur D » | B | C2 | à faire | |
-| E3 | « Dans la famille Toto-2.0, le modèle 4m obtient X, 22m Y, 313m Z sur D » — comparaison de systèmes : budgets et données de pré-entraînement peuvent différer selon la taille ; aucune attribution causale à la taille, même dans la famille | B | C2 | à faire | |
-| E4 | « En mode groupé par sous-arbre, M obtient X contre Y en univarié » — indice externe sur (b), sans valeur causale pour notre architecture | B | C2 | à faire | |
-| E5 | « Le squelette de référence (en domaine) obtient X, contre Y pour les TSFM zero-shot et Z pour LightGBM » — protocoles distincts, sans attribution au pré-entraînement ni à la taille | B | C2 | à faire | |
-| E6 | « Dans les conditions D, avec (a) = [réf.] et b = off, à **FLOPs d'entraînement égaux** et tokens par niveau égaux, chaque modèle par niveau ayant la taille de la référence (≈ 2 M ; paramètres totaux ×3, déclaré), LR choisi par bras (sweep de 3 sur val-A), pondération P4 : trois modèles par niveau [améliorent / n'améliorent pas] le WQL de X % [IC] par rapport à un modèle multi-tâches unique. Conditions : 12 séries au niveau poste ; surapprentissage au niveau poste dans le bras multi-tâches [observé / non observé] (loss val-A par niveau) » | A | C3 | à faire | |
-| E6b | « Sur l'architecture retenue en C3, la médiane réconciliée [BU/MinT] obtient un MASE [inférieur/supérieur] de X % [IC, Holm] ; sa cohérence est exacte par construction ; cohérence rapportée **avec et sans** réconciliation pour les deux architectures ; covariance MinT estimée sur val-A (octobre, mi-saison : limite), 48 pas normalisés par pas puis regroupés (W_h = k_h·W) — **extension maison**, aucune implémentation de référence ne normalisant par pas ni ne regroupant les horizons —, résidus non centrés, intensité de shrinkage probablement sous-estimée à cause de la corrélation entre pas ; verdict [robuste / non robuste] aux sensibilités λ sur 31 vecteurs et WLS diagonale ; **MinT appliqué à la médiane est une heuristique** (MinT est dérivé pour la MSE et des prévisions de base non biaisées ; les autres quantiles ne sont pas réconciliés) » — affirmation sur un post-traitement, pas sur l'architecture | A | C3 | à faire | |
-| E7 | « Dans les conditions D, avec (a) = [réf.] et la stratégie [C3], à paramètres égaux (±5 %, ajustement de d_ff) et mêmes tokens : ajouter une attention de groupe [définition] [améliore / n'améliore pas] le WQL de X % [IC] » | A | C4 | à faire | |
-| E8 | « La cellule retenue après sélection parmi 4 sur val-B (sans correction de multiplicité) est … ; b est défini différemment selon c (sous-arbre ou frères), donc l'interaction rapportée est confondue avec la définition du groupe » — seulement si le 2×2 est déclenché | A | C4 | à faire (conditionnel) | |
-| E9 | « Dans les conditions D, **à P = 16**, sur la configuration retenue après C4, décodage fixé **en une passe** avec tokens futurs masqués, **objectif et supervision fixés** (seules les positions futures sont supervisées dans les deux bras) : passer du masque **bidirectionnel** (réf.) au masque **causal** [améliore / n'améliore pas] le WQL de X % [IC] ; erreur par pas d'horizon (1 à 48) rapportée ; coût d'inférence identique par construction. » Ceci est l'**effet du masque à objectif et supervision fixés**, et **jamais** une comparaison « encoder-only vs decoder-only » : le bras causal n'est pas un decoder-only standard (TimesFM et Toto supervisent toutes les positions du contexte) | A | C5 | à faire | |
-| E10 | « À ≈ 1 M (réduction par d_model, ratio tokens/paramètres doublé), le critère §4 donne pour [axe] le verdict [identique/différent], g = X % [IC] ; la taille et le régime d'entraînement varient ensemble » — conséquence prévue au §3 P1 | A | C5 | à faire | |
-| E11 | « Configuration retenue pour l'étude de dimensionnement : … » — **décision** fondée sur E6 à E10, avec ses conditions ; ce n'est pas une affirmation causale nouvelle | décision | C5 | à faire | |
+| E1 | « Les auteurs de M rapportent que [élément] aide… » (C0) | L | C0 | **fait** | notes de C0 |
+| D1…Dn | Une fiche par composant : optimisation et budget d'entraînement, tokenisation et patch, normalisation d'instance, encodage positionnel, masque (référence et option), attention temporelle et de groupe, canal de covariables, plongement de niveau, tête quantile, objectif de pré-entraînement, pondération multi-tâches, dimensionnement a priori, mélange de données | D + étiquette | C2' | à faire | dossier de conception |
+| V1 | Le générateur v2 satisfait H10, critère (a) révisé après observation (paires de frères), sur les seeds 0 et 1, et le diagnostic T11 est produit | V | C1' | en cours | spec C1 |
+| V2 | Le schéma canonique 0.x valide les données synthétiques et refuse les 7 cas mal formés énumérés en V4-M3 | V | C1' | à faire | |
+| V2bis | Le validateur du schéma 0.(x+1) refuse : `issue_time` naïf ; millésimes en double ; `issue_time` postérieur à l'horodatage pour une covariable `past_only` sans latence déclarée ; covariable `known_future` dont l'échéance ne couvre pas l'horizon déclaré. La règle de compatibilité « 0.x → 0.(x+1) : additif seulement » est vérifiée (un jeu 0.x reste valide) | V | C3' | à faire | |
+| V3 | Le squelette satisfait ses invariants : formes ; non-fuite par perturbation, tests (i) à (v) de V4-M2 sur le produit des options ; isolation des groupes ; causalité du masque ; paramètres et FLOPs conformes au calcul analytique ; aller-retour `save_pretrained` / `from_pretrained` | V | C3' | à faire | |
+| V4 | Sur le corpus D (référence entraînée sur D seul, canal désactivé), pour chacune des seeds de la référence (Q-v4-2), le WQL relatif à J-7 est < 1 à chaque niveau sur **val-A** (31 origines à 00:00, moyenne géométrique des séries de chaque niveau). J-1 rapporté de façon descriptive. Garde-fou V4-M19 (gain suspect). Test de fonctionnement, pas une mesure de performance | V | C4' | à faire | |
+| V5 | Chaque option s'entraîne sans divergence selon la définition de Q-v4-2 ; seuls des diagnostics de loss sont journalisés (V4-M1) ; règle V4-M12 en cas de divergence | V | C4' | à faire | |
+| V6 | DDP `gloo` à 2 processus CPU : gradients agrégés égaux, à `allclose(rtol=1e-5, atol=1e-7)`, à ceux d'un processus unique sur le batch concaténé ; sampler partagé (l'union des échantillons des rangs égale l'époque mono-processus, sans recouvrement) ; tailles de batch locales égales et normalisation de la loss déclarée. NCCL et multi-nœud non testés | V | C4' | à faire | |
+| V7 | Consommateur minimal hors dépôt : `pip install git+file://…@v0.1` dans un venv propre ; un petit jeu canonique construit à la main, différent de D (2 niveaux, pas de 30 min, quelques NaN masqués ; une covariable `known_future` avec `issue_time`, **obligatoire**) ; validation, un forward, un pas d'entraînement, calcul des métriques et écriture d'une ligne `runs.csv`, sans modifier A. Cas négatif : un timestamp naïf est refusé | V | C5' | à faire | |
+| V8 | Chargeur multi-jeux (V4-M13) sur D et un second jeu **D2** : 2 niveaux, 3 parents × 4 enfants = 15 séries, pas de 30 min, 400 jours, splits par dates propres (300 / 50 / 50 jours). Proportions d'échantillonnage à ±2 points de pourcentage des proportions déclarées (10 000 tirages) ; aucune fenêtre ne traverse une frontière de split ; groupes internes à un jeu | V | C4' | à faire | |
 
 ## 6. Cycles
-| Cycle | Objectif (une décision) | Dépend de | Commandes | Budget | Critère de sortie | État |
+| Cycle | Objectif (une décision ou un livrable) | Dépend de | Commandes | Budget | Critère de sortie | État |
 |---|---|---|---|---|---|---|
-| C0 | Définition et valeur de référence de l'axe (a) ; liste B ; designs de l'attention de groupe et de la tête multi-niveaux ; **P1 à P10 tranchés** | — | /research ×4 | ≈ 2 à 3 h d'agents, aucun calcul | Notes sourcées ; E1 ; axe (a) défini ; P1 à P10 tranchés par l'utilisateur | **terminé** (2026-12-15) |
-| C1 | Socle figé : hiérarchie (option A), splits, métriques, inférence, fonction de décision, réconciliation, journal | C0 | /spec, /pipeline, /analyse | < 10 min de calcul | Tests verts ; sommes exactes ; J-1 et J-7 scorés ; coûts de B et de l'attention de groupe mesurés | en cours (spec validée) |
-| C2 | Référence validée et puissance connue (**bloquant pour C3**) ; cibles B enregistrées (**non bloquant**) | C1 | /spec ×2, /pipeline ×2, /analyse | ≈ 2,3 h (référence ≈ 1,3 h ; B val-B ≈ 1 h) | Référence > J-7 sur val-B à tous les niveaux ; MDE ≤ 2 % ou règle de repli appliquée ; E2 à E5 | à faire |
-| C3 | Stratégie hiérarchique retenue (architecture) et post-traitement retenu | C2 (partie référence) | /spec, /pipeline, /analyse | ≈ 1,3 h | Critère appliqué à C3 (i) et C3 (ii) ; E6 et E6b statués sur val-B | à faire |
-| C4 | Attention de groupe retenue ou non, plus le 2×2 conditionnel | C3 | /spec, /pipeline, /analyse | ≈ 1,2 h (+0,7 h FLOPs, +0,7 h 2×2) | E7 statué ; E8 statué ou « non déclenché » | à faire |
-| C5 | Axe (a), contrôle d'échelle, **évaluation finale unique sur le test**, architecture figée | C4, C2 (B) | /spec, /pipeline, /analyse | ≈ 3,5 h (dont B test ≈ 1,4 h) | E9 et E10 statués ; test lu une fois ; E11 validé | à faire |
+| C0 | Cartographie initiale | — | /research ×4 | fait | — | **terminé** |
+| C1' | Socle réduit figé (T1 à T4, T7 avec `runs.csv` v1, T8 réduit, T10 réduit, T11, schéma canonique 0.x sans covariables) | C0 | /spec (amendement), /pipeline, /analyse | < 10 min de calcul | Tests verts ; V1 et V2 ; J-1 et J-7 scorés sur val-A et val-B ; diagnostic T11 **jugé** par l'utilisateur | en cours (T1) |
+| C2' | Dossier de conception : valeurs de référence et options figées (plafond d'options : Q-v4-3) | C0, C1' (schéma) | /research ×3, puis /research « synthèse en fiches » en 2 lots | ≈ 5 h d'agents, aucun calcul | Une fiche par composant, conforme à V4-M4 ; relue par `reviewer-programme` ; validée par l'utilisateur | à faire |
+| C3' | Squelette implémenté et testé ; schéma 0.(x+1) avec covariables ; flux de covariables synthétiques | C2' | /spec, /pipeline | < 10 min de calcul (mesures de coût) | V3 ; coût (paramètres, FLOPs, temps de forward et backward) mesuré par option | à faire |
+| C4' | Vérification de fonctionnement ; boucle de pré-entraînement multi-jeux | C3' | /spec, /pipeline, /analyse | ≈ 1 h CPU (accord explicite requis, > 10 min) | V4, V5, V6, V8 ; rapport sans classement | à faire |
+| C5' | Livraison v0.1 et contrat B | C4' | /spec, /pipeline | aucun calcul | Tag `v0.1` ; fiche du modèle ; `docs/contrat-projet-B.md` ; V7 | à faire |
 
-### C0 — Cartographie : littérature, modèles, code existant
-- Décisions attendues : (1) le facteur isolé pour l'axe (a), sa valeur de référence et celle de l'autre facteur (P3) ;
-  (2) liste B (versions, licences, Python, CPU) ; (3) designs de référence pour l'attention de groupe (dans chaque
-  stratégie, voir C4) et pour la tête multi-niveaux ; (4) si le facteur isolé est le décodage AR/une passe : liste de tout ce qui varie nécessairement avec lui (masque, objectif, tokens supervisés, coût d'inférence) et choix d'une valeur de référence compatible masque/décodage ; (5) P1, P2, P4 à P10 tranchés par l'utilisateur **avant la spec C1** ; (6) **taille de patch** (défaut 16), avec son implication pour l'effet attendu du décodage,
-  qui implémente la fonction de décision.
+### C1' — Socle réduit
+- Livrable : socle figé, schéma canonique.
+- Inputs pré-rédigés (`/spec`, amendement de `specs/c1-socle.md`) :
+  - amendement selon V4-M8 ; T10 : `[tsfm]` = torch, `huggingface_hub`, `safetensors` ; règle des commits WIP dans
+    `.claude/skills/pipeline/SKILL.md` et `CLAUDE.md` (le texte de la règle sera montré avant le commit) ;
+  - T4 réduit : WQL relatif, MASE, cohérence, erreur par pas, sensibilité hors jours fériés (NRMSE : Q-v4-6) ;
+  - **nouvelle tâche « schéma canonique 0.x »** (V4-M3, V4-M10) : dataclass de schéma, `schema_version` en semver,
+    colonnes `series_id` (opaque), `level`, `parent`, `timestamp` (UTC), `target`, masque de valeurs manquantes ;
+    métadonnées `level_names`, fréquence ; validateur (7 cas refusés) ; conversion depuis `HierData.model_view()` ;
+    sérialisation sans nouvelle dépendance (Q-v4-5) ;
+  - runner et `runs.csv` (T7), **format v1** (V4-M11) :
+    - `runs.csv`, une ligne par run : `run_id, exp_id, date, commit, dirty, config_path, config_hash,
+      runs_format_version, schema_version, dataset, cycle, axis, arm, model, seed, lr, n_params, tokens_seen,
+      tokens_per_param, flops_train, wall_time_s, device, hardware, torch_threads, python_version, torch_version,
+      packages, env_hash` ;
+    - `runs_metrics.csv`, au format long, de clé `(run_id, eval_split, subset, metric, level, step)` plus `value`.
+      `subset` ∈ {`all`, `hors_feries`} ; `level` = nom du niveau ou `agg` ; `step` = 1…48, ou `all` ;
+    - `runs_train_log.csv` pour les diagnostics de loss (`run_id, step, train_loss, grad_norm_preclip`) ;
+    - T7-CA5 amendé avec ces listes ;
+  - H18 et H19 généralisés à un nombre de niveaux quelconque (moyenne géométrique des niveaux ; cohérence pour tout
+    niveau non feuille). **NRMSE retiré** de H19 et de T4-CA4 (Q-v4-6). Nouveau T4-CA : toutes les métriques sur une
+    hiérarchie à **2 niveaux**. Cohérence avec NaN : calculée seulement aux horodatages où tous les enfants sont
+    observés (m6) ;
+- Critère de sortie : tests verts, smoke < 30 s, V1, V2, J-1 et J-7 scorés, diagnostic T11 **jugé** par l'utilisateur.
+
+### C2' — Conception
 - Inputs pré-rédigés :
-  - `/research Ablations publiées (par les auteurs) sur le masque causal ou bidirectionnel et sur le décodage autorégressif ou en une passe dans les TSFM (Chronos-2, TimesFM-3, Toto-2.0, Moirai 2.0, TiRex, Sundial, TTM-r2) : pour chaque ablation, facteur varié, ce qui est fixé (taille, données, budget), échelle, métrique et gain chiffré ; classer en « ablation à un facteur à budget égal » / « ablation partielle » / « comparaison de systèmes ». Conclure : lequel des deux facteurs isoler pour un modèle de 1 à 10 M, et quelle valeur de référence donner à l'autre ; dire si l'argument « le décodage en une passe évite l'accumulation d'erreur AR » est soutenu par une ablation publiée.`
-  - `/research Attention de groupe / inter-séries dans les TSFM (group attention de Chronos-2, attention multivariée de Toto, alternatives) et prévision hiérarchique neuronale (apprentissage conjoint multi-niveaux, réconciliation de bout en bout, réconciliation BU/MinT sur la médiane et ses limites pour les quantiles, pondération et échantillonnage des niveaux) : ablations publiées, conditions, gains ; design précis à reproduire (définition du groupe, masques, coût en FLOPs).`
-  - `/research Fiche technique de chaque modèle du benchmark B (Chronos-2, TimesFM-3, Toto-2.0 4m/22m/313m, TTM-r2, Moirai 2.0, TiRex) : version et date exacte, nombre de paramètres, licence des poids, paquet et version Python requise, support CPU et ordre de grandeur du coût d'inférence, sortie (quantiles, échantillons, point), mode multivarié ou groupé et manière de l'appeler, contexte maximal. Plus LightGBM (objectif quantile). Marquer « à vérifier » ce qui n'est pas confirmé par une source officielle.`
-  - `/research Cartographie du dépôt toyforecast : ce qui est réutilisable pour un générateur hiérarchique, des métriques par niveau, un runner étendu à des modèles torch et un journal de runs (data.py, split.py, metrics.py, benchmark.py, run_experiment.py, registry.csv, règles data.md et compute.md).`
-- Critère de sortie : notes dans `notes/` (chaque affirmation sourcée ou marquée « à vérifier ») ; E1 rempli, élément par
-  élément, avec sa classe de preuve ; axe (a) défini et validé par l'utilisateur ; liste B confirmée, chaque retrait étant
-  motivé ; P1 à P10 tranchés et recopiés au §3 et au §4.
-- Résultat :
-  - [x] /research 1/4 (masque, décodage) → `notes/tsfm-masque-decodage.md` (2026-12-14). Aucune ablation à un facteur à
-    budget égal publiée sur l'un ou l'autre. Décodage : ablations partielles concordantes en faveur d'une passe, gain
-    surtout aux horizons longs. Masque : preuves confondues et contradictoires. **Proposition du sous-agent : isoler le
-    masque, décodage fixé en une passe** ; l'argument « évite l'accumulation AR » est de niveau L faible, limité aux
-    horizons longs. **Décision (1) prise (2026-12-14) : option 1**, axe (a) = masque, référence bidirectionnelle,
-    décodage en une passe (voir P3, E9). Ajouts acceptés pour la spec : erreur par pas d'horizon, E9 reformulé.
-  - [x] Lecture complémentaire (Chronos tables 7 à 10, Toto 1.0 annexe E, Moirai 1.0, taille de patch) → complément dans
-    `notes/tsfm-masque-decodage.md`. **E1 inchangé** : aucune ablation à un facteur sur le masque ; la plus proche est Chronos
-    T5 vs GPT-2 (partielle, décodage AR, taille confondue), indice faible en faveur du bidirectionnel. Taille de patch :
-    16 défendable mais non validée à ≈ 2 M et 30 min. **Décision (6) en attente de l'utilisateur.**
-  - [x] /research 2/4 (attention de groupe, prévision hiérarchique) → `notes/tsfm-groupe-hierarchique.md` (2026-12-14).
-    Une seule ablation à un facteur à budget déclaré sur l'attention inter-séries (Toto 1.0, +1,6 % de NLL sans elle,
-    seeds non déclarées) ; aucune ablation « partagé vs par niveau » à budget égal ; la réconciliation a posteriori aide
-    peu un modèle global (HierE2E, Sprangers). Design proposé : celui de Chronos-2 (masque par `group_id`, alternance à
-    chaque bloc, pas de position dans le groupe) ; tête = plongement de niveau additif, pondération P4 inchangée.
-    **Décisions (3) et (6) prises (2026-12-15)** : designs acceptés (§4), P = 16, contrôle P = 8 en point ouvert ;
-    estimation MinT proposée au §4 (à valider) ; MinT sur la médiane déclaré heuristique dans E6b.
-  - [x] /research 3/4 (fiches des modèles B ; **licence TimesFM-3 en priorité** ; estimateur MinT-shrink ; lectures à
-    boucler : BiHRNN, Moirai 1.0 Table 7, Chronos-2 groupe vs univarié en qualitatif)
-    - [x] Fiches B (2026-12-15) → `notes/tsfm-fiches-modeles-B.md`. **TimesFM-3** : poids sous TimesFM Non-Commercial
-      License v1.0, usage recherche autorisé, ni redistribution ni production. **Moirai 2.0** : non installable sous
-      Python 3.13. **TTM-r2** : pas de contexte 336, pas de quantiles en zero-shot. Faits nouveaux : Chronos-3
-      (04/12/2026), TiRex-2. **Liste B à confirmer par l'utilisateur** (critère de sortie de C0).
-    - [x] Estimateur MinT-shrink (2026-12-15) → `notes/mint-shrink-estimateur.md`. La procédure validée **n'est pas
-      contredite**, mais c'est une extension maison, à déclarer (aucune référence ne normalise par pas ni ne regroupe les
-      horizons). Divergence entre références sur le **centrage** (Nixtla centre ; hts, fabletools, FoReco non). Texte du
-      JASA non ouvert : formule de λ vérifiée sur le code hts (première autrice) et la reformulation de 2021 seulement.
-      **À trancher** : centrage ; définition du vecteur pour s1 ; contrôle de définie positivité.
-    - [x] Lectures à boucler (2026-12-15) → complément dans `notes/tsfm-groupe-hierarchique.md`. HRNN (IJF 2023) Table 2,
-      S-GRU partagé vs I-GRU par nœud : ablation partielle (capacité ×424, sans identifiant, sans seeds), E1 inchangé.
-      Moirai 0,904 : contradiction levée (remplacement par des plongements additifs, pas suppression). Chronos-2 :
-      qualitatif seulement.
-  - **Clôture (2026-12-15)** : critère de sortie rempli. Notes : `notes/tsfm-masque-decodage.md`,
-    `notes/tsfm-groupe-hierarchique.md`, `notes/tsfm-fiches-modeles-B.md`, `notes/mint-shrink-estimateur.md`,
-    `notes/toyforecast-cartographie.md`. E1 rempli élément par élément. Décisions : axe (a) = masque, référence
-    bidirectionnelle, une passe, P = 16 ; designs d'attention de groupe et de tête multi-niveaux ; estimation MinT ;
-    liste B (Moirai 2.0 et TTM-r2 retirés, Chronos-3-tiny ajouté). Aucun calcul lancé.
-  - [x] /research 4/4 (cartographie du dépôt) → `notes/toyforecast-cartographie.md` (2026-12-15). Dépôt minimal (une
-    série, ponctuel, une origine par jour) : C1 n'ajoute que du code nouveau et l'ancien chemin reste intact
-    (`reference_scores.json`). Points nouveaux pour la spec C1 : identifiant de run distinct de l'`exp_id` (collision à la
-    seconde), aiguillage du runner par type d'expérience, règle de reproductibilité torch, suite de tests < 120 s,
-    smoke hiérarchique réduit, `results/` dans `.gitignore`, `compute.md:8` à étendre à `runs.csv`.
+  - `/research Canal de covariables dans les TSFM et en prévision de charge : comment Chronos-2 (covariables par attention de groupe), TimesFM-3, Toto-2.0, TiRex-2 et Moirai traitent les covariables passées et futures connues (tokenisation, fusion, masques de disponibilité) ; ablations publiées (gain, conditions, à budget égal ou non) ; usage d'une météo prévue plutôt qu'observée, et effet de son erreur ; représentation d'événements DR annoncés ; ce que cela implique pour un modèle de 1 à 10 M.`
+  - `/research Tokenisation, normalisation, position, tête et objectif pour un TSFM de 1 à 10 M : normalisation d'instance (RevIN, moyenne/échelle sur le contexte, robuste), plongement de patch, encodage positionnel (RoPE, appris, aucun) avec patchs, tête quantile vs distributionnelle, loss pinball vs alternatives, objectifs de pré-entraînement (prévision directe multi-patch, masquage, multi-horizon) ; ablations publiées et classe de preuve ; arguments propres à l'énergie (saisonnalités jour et semaine, thermosensibilité).`
+  - `/research Dimensionnement a priori et mélange de données de pré-entraînement pour un TSFM de 1 à 10 M : lois d'échelle publiées pour les séries temporelles (familles Toto, TimesFM, TTM, autres), ratios tokens/paramètres rapportés, choix d_model, couches et têtes à 1, 2, 4 et 8 M ; mélange de données réelles et synthétiques (KernelSynth, données synthétiques de Chronos, autres) et ratios publiés ; jeux réels énergie ouverts et licences (OPSD, Liander 2024, BuildingsBench, autres).`
+  - `/research Synthèse en fiches de décision`, en **2 lots** (lot 1 : tokenisation et patch, normalisation, position,
+    masque, attention temporelle et de groupe, plongement de niveau ; lot 2 : covariables, tête quantile, objectif,
+    pondération multi-tâches, **optimisation et budget d'entraînement** (V4-M16), dimensionnement, mélange de données) : une fiche par composant de la liste D (§5), au
+    format V4-M4, à partir des notes de C0 et des 3 notes précédentes → `notes/conception-squelette.md`. La fiche
+    « canal de covariables » fixe aussi le format des covariables du schéma 0.(x+1) (`issue_time`, millésimes).
+    Elle fixe aussi les ordres de grandeur du **DR synthétique réaliste** (Q-v4-1 : réponse par bâtiment,
+    non-répondants, amplitude moyenne sourcée sur EXPESIGNO, effet rebond, quelques dizaines d'événements sur deux ans).
+- Critère de sortie : fiches complètes ; `reviewer-programme` (au plus 2 tours) ; validation de l'utilisateur par lot,
+  avec rejet possible fiche par fiche (Q-v4-8).
 
-### C1 — Socle : hiérarchie synthétique, protocole d'évaluation, réconciliation, journal de runs
-- Décision attendue : protocole figé jusqu'à la fin du programme ; option A confirmée praticable.
-- Inputs pré-rédigés :
-  - `/spec` :
-    - Générateur hiérarchique : option A (12 × 6 × 4 = 372 séries), dimensions paramétrables (B non implémentée). Bâtiment = Σ sous-compteurs + résidu, poste = Σ bâtiments, sommes exactes (test à 1e-9 près). Début
-      2025-05-01, 730 jours, pas de 30 min, seed explicite.
-    - Hétérogénéité : profils résidentiel et tertiaire (mélange par poste) ; température synthétique commune avec bruit
-      local, qui pilote la thermosensibilité, stockée mais non exposée aux modèles ; pas de DR.
-    - Matrice S et métadonnées par série (niveau, parent, profil) exposées.
-    - Splits train / val-A / val-B / test (dates P6) et rôle de chacun (P5), avec un test qui vérifie qu'aucune fonction
-      de décision ne lit le test — **cibles comprises** (règle origine + horizon ≤ fin du split). Origines : 4 par jour sur val-B et test (P7), sous-ensemble B défini.
-    - Métriques et agrégation : définitions exactes du §4 (WQL relatif à J-7, MASE m = 336, NRMSE, moyennes géométriques,
-      cohérence).
-    - Inférence et décision : bootstrap hiérarchique seeds × blocs de 7 jours (§4) ; fonction de décision qui renvoie
-      retenu / rejeté / non concluant selon le critère du §4, avec contrôle à FLOPs égaux signalé ; fonction d'effet
-      minimal détectable (test A/A, puissance 80 %, §4) ; correction de Holm pour C3 (ii).
-    - Réconciliation sur la médiane : BU et MinT (shrink), covariance estimée sur les résidus de **val-A** seulement
-      (limite saisonnière déclarée), selon la ligne « Estimation MinT » du §4 (48 pas regroupés, une matrice par bras et
-      par seed, résidus normalisés par pas) ; sensibilités hors décision : λ sur 31 vecteurs, WLS diagonale, tranches de
-      16 pas ; estimateur conforme à la vérification de C0 3/4.
-    - Éléments issus de la cartographie (C0 4/4, acceptés) : identifiant de run distinct de l'`exp_id` ; aiguillage du
-      runner par type d'expérience (ancien chemin, `REQUIRED` et registre inchangés) ; suite de tests < 120 s (petites
-      tailles, `pytest.importorskip("torch")`) ; smoke hiérarchique réduit < 30 s, sans torch ; `results/` et données
-      générées dans `.gitignore` ; `compute.md:8` étendu à `experiments/runs.csv` ; installation de `[tsfm]` sur demande
-      d'autorisation.
-    - Reproductibilité sous torch : seed fixée, algorithmes déterministes, nombre de threads fixé, **tolérance déclarée à
-      l'avance** sur les métriques (pas d'égalité stricte). Le chemin existant reste couvert par
-      `tests/reference_scores.json` avec égalité stricte.
-    - Baselines J-1 et J-7 étendues à toutes les séries, en sortie quantile dégénérée (documenté).
-    - Journal `experiments/runs.csv` (P9), écrit par le runner : colonnes du §3 M3+, hash de config, bras, axe, cycle,
-      split évalué (val-B ou test), tokens vus (définition : nombre de patchs d'entrée et de sortie traités pendant
-      l'entraînement), ratio tokens/paramètres. Format documenté pour l'étude de dimensionnement.
-    - Mise à jour de `.claude/rules/data.md` pour autoriser le générateur hiérarchique (avec l'accord de l'utilisateur, P9).
-    - Mises à jour de règles de P9 (data.md, compute.md), avec accord.
-    - **Test obligatoire du padding de Toto-2.0** : un contexte de 336 complété à gauche jusqu'à 352 avec `target_mask=False`
-      donne une sortie valide, et les positions masquées n'influencent pas la prévision (test sous l'extra `[tsfm]`,
-      `importorskip`).
-    - **Chargement de Chronos-2 et Chronos-3-tiny** avec une seule version épinglée de `chronos-forecasting` (3.0.0) :
-      vérifié sur le paquet en C0 (les deux pipelines sont exportés par `chronos` 3.0.0 et `BaseChronosPipeline` aiguille
-      selon `chronos_pipeline_class` de la config) ; installation réelle et chargement à tester en C1, avec la mesure de coût.
-    - **Test d'indépendance au batch** pour Chronos-2 et Chronos-3 en mode univarié : la prévision d'une série reste
-      identique, à la tolérance déclarée, quand on change `batch_size` et la composition du batch (protège contre un
-      `cross_learning` resté actif).
-    - **Implémentation du squelette : torch pur** (validé par l'utilisateur, 2026-12-15), **sous réserve de la vérification
-      de l'API de `PyTorchModelHubMixin`** dans `/spec` C1 (voir « Implémentation du squelette » ci-dessous).
-    - Contraintes : numpy et pandas seulement pour le socle (les tests de padding, de chargement et les mesures de coût de B
-      utilisent l'extra `[tsfm]`) ; smoke run < 30 s inchangé ; `tests/reference_scores.json` inchangé.
-- Implémentation du squelette (**validée par l'utilisateur**, sous réserve de la vérification de l'API du mixin en `/spec` C1) : **torch pur** (`nn.Module`), avec une config
-  en dataclass sérialisée en JSON et des poids en safetensors ; publication éventuelle sur le hub par un mixin léger de
-  `huggingface_hub` (par ex. `PyTorchModelHubMixin`, **API à vérifier** en `/spec`), sans `transformers` dans le cœur.
-  Arguments :
-  - contrôle direct des masques (axe (a), attention de groupe) et du décompte des paramètres et FLOPs, sans les
-    conventions de `PreTrainedModel` (`attention_mask`, cache, génération) ;
-  - lancement simple sur Jean Zay (DDP / `torchrun`) ;
-  - pas de couplage avec `transformers` 5, récent et déjà épinglé par `chronos-forecasting` pour B.
+### C3' — Implémentation
+- Inputs pré-rédigés (`/spec`) :
+  - `nn.Module` + `PyTorchModelHubMixin`, config en dataclass (sérialisée en JSON), poids en safetensors ; chaque
+    option de C2' est un réglage de config ; backbone interchangeable avec une interface documentée ;
+  - canal de covariables obligatoire (désactivable), disponibilité datée (V4-M2) ; schéma 0.(x+1) avec covariables ;
+    **flux de covariables synthétiques** (V4-M9, Q-v4-1) tiré d'un `SeedSequence` dédié, ajouté après les flux
+    existants, produisant le corpus **`D-cov`** (V4-M14, V4-M15), avec un test « D identique bit à bit, canal activé
+    ou non » ; validateur 0.(x+1) (V2bis) ;
+  - tests : formes ; non-fuite par perturbation, tests (i) à (v) de V4-M2 sur le produit des options ; isolation des
+    groupes (perturber un groupe ne change pas l'autre) ; causalité du masque causal ; décompte des paramètres égal
+    au calcul analytique ; FLOPs par formule déclarée, vérifiés par un compteur ; aller-retour `save_pretrained` /
+    `from_pretrained` ;
+  - coût mesuré par option : paramètres, FLOPs, temps de forward et backward sur 1 sous-arbre ;
+  - contraintes : `[tsfm]` seulement ; suite par défaut < 120 s.
+- Critère de sortie : V3.
 
-  Contrepartie : pas d'`AutoModel` ni de `Trainer`. Un adaptateur `PreTrainedModel` fin pourra être ajouté plus tard autour
-  du cœur, sans le modifier, si la publication l'exige.
-- Critère de sortie : tests verts ; test de padding de Toto vert ; test d'indépendance au batch de Chronos-2 et Chronos-3 vert ; Chronos-2 et Chronos-3 chargés avec une seule version ;
-  J-1 et J-7 scorés à tous les niveaux ; temps de génération et
-  d'évaluation mesurés, ainsi que **coût d'inférence de B** (1 modèle léger et 1 lourd, sur quelques origines) et
-  **coût d'une couche d'attention de groupe** (31 séries par sous-arbre) ; si A est impraticable au vu de ces mesures,
-  `/programme réviser` ; si le coût de B dépasse le budget, appliquer l'ordre de coupe B **avant** de toucher aux ablations.
-- Résultat :
-  - [x] /spec → `specs/c1-socle.md`, **validée** (2026-12-15), avec 11 tâches. Décisions : tolérances torch (a) 1e-6, (b) `allclose` rtol 1e-4 et atol 1e-4·moy|y|, (c) 1e-4 sur une même machine seulement, versions journalisées ; `[tsfm]` épinglé (torch 2.15.0 CPU) ; marqueur `tsfm`, à passer avant la clôture ; test jamais lu ; `cost_probe` ; générateur à usages distincts, jours fériés et événements rares ; bootstrap seeds × postes × blocs de 2 jours, 5 000 tirages ; MDE (§4, v3.7) ; `hts` comme oracle numérique seulement (GPL-3) ; diagnostic du générateur à la clôture (T11). API `PyTorchModelHubMixin` vérifiée (huggingface_hub 2.7.0) : **réserve sur torch pur levée**. R absent du conteneur : oracle `hts` à résoudre en T6.
-  - [ ] /pipeline (en cours ; T1 : commit WIP 923426c, corrections P1-P4 acceptées le 2026-12-16)
-  - [ ] /analyse
-  - **À proposer à la clôture de C1** (demande de l'utilisateur) : modifier la règle de `/pipeline` pour autoriser les commits « WIP » sur la branche de travail (jamais sur `main`), ce qui lève le conflit avec le hook Stop qui exige de committer les fichiers non suivis.
+### C4' — Vérification de fonctionnement
+- Inputs pré-rédigés (`/spec`) :
+  - boucle de pré-entraînement : chargeur multi-jeux à partir du schéma canonique, échantillonnage stratifié par jeu
+    puis par niveau (P4 étendu, V4-M13), journal `runs.csv`, compatible `torchrun`/DDP ; tests V6 et V8 ;
+  - référence à ≈ 2 M (Q-v4-3), budget visé ≈ 5 min CPU par run, LR fixé par la fiche C2' (aucun sweep : pas de
+    sélection) ; seeds selon Q-v4-2 ; V4 lu sur val-A ;
+  - corpus (V4-M18) : référence sur D seul ; option « covariables activées » sur `D-cov` ; run séparé et court pour
+    le mélange de V8, sans métrique val ;
+  - options : 1 seed chacune. Justification écrite (`methodo.md`, robustesse) : test de fonctionnement, jamais
+    rapporté comme résultat. Non-divergence selon Q-v4-2 ; règle V4-M12 ;
+  - rapport : réussi / échoué par critère, **aucune comparaison entre options** (V4-M1) ; val-B et test jamais lus ;
+  - le lot (≈ 1 h ; **≈ 1,7 h au pire**, relances à LR/3 et instanciations à 4 et 8 M comprises) dépasse 10 min : **accord explicite** de l'utilisateur avant lancement (`compute.md`).
+- Critère de sortie : V4, V5, V6, V8.
 
-### C2 — Squelette de référence et puissance (bloquant) ; benchmark B (non bloquant)
-- Décision attendue : configuration de référence figée, effet minimal détectable connu ; cibles B enregistrées.
-  B ne conditionne aucune décision A : sa spec peut être exécutée après C3 ou C4, mais **avant la lecture du test en C5**.
-- Inputs pré-rédigés :
-  - `/spec` (squelette de référence) :
-    - Extra `[tsfm]` (torch CPU) ; device paramétrable.
-    - Tokeniseur (patchs, normalisation par instance sur le contexte seul, encodages calendaires) → backbone
-      interchangeable (interface documentée ; implémentation transformer) → tête quantile (9) → loss pinball. Canal de
-      covariables futures connues présent, désactivé, couvert par un test.
-    - Axe (a) à sa valeur de référence (C0) ; attention temporelle seule ; stratégie multi-tâches (P4 : tokens par niveau
-      égaux, échantillonnage stratifié, loss moyennée par niveau) ; batchs par sous-arbre de poste.
-    - ≈ 2 M de paramètres ; budget de tokens fixé pour viser ≈ 5 min CPU par run ; sweep LR à 3 valeurs (val-A), puis
-      5 seeds ; courbe d'apprentissage (pertes sur val-A à 25, 50, 100 et 200 % du budget, 1 seed) pour situer le régime
-      d'entraînement (P8).
-    - Effet minimal détectable sur val-B par test A/A (5 seeds supplémentaires de la référence, fonction C1).
-    - Test de non-fuite : une perturbation des données postérieures à l'origine ne change pas la prévision.
-  - `/spec` (benchmark B) :
-    - Zero-shot : liste confirmée en C0 (§4). Chronos-2, Chronos-3-tiny, TimesFM-3 et Toto-2.0 en mode univarié et groupé
-      (sous-arbre de poste) ; Toto-2.0 en 4m, 22m et 313m ; TiRex en univarié si son coût le permet.
-    - **Réglages à déclarer, avec leur raison, pour chaque écart aux valeurs par défaut** (`notes/tsfm-fiches-modeles-B.md`) :
-      TimesFM-3 `use_symmetric_averaging=False` (valeur du README ; le défaut double le coût), `make_positive=True`
-      (défaut, déclaré) ; Toto contexte complété à 352 avec masque (convention testée en C1) ; TiRex déroulé par défaut
-      (2 passes pour 48 pas) ; Chronos-2 groupé par `group_ids` de sous-arbre, jamais `cross_learning=True` (qui fusionne
-      tout le batch) ; **Chronos-3 : `cross_learning=False` en mode univarié** (le défaut est `True`, et la prévision
-      dépend alors des autres séries du batch et de `batch_size`), groupé par sous-arbre ; ses autres défauts
-      (`symmetric_averaging`, `context_upsampling`, `clip_nonnegative`, `snap_integers`, `trend_differencing`) fixés et
-      déclarés ; mode texte non utilisé ; `chronos-forecasting` épinglé en 3.0.0.
-    - En domaine : squelette de référence et LightGBM à lags (objectif quantile, 3 configurations réglées sur val-A).
-    - Mêmes origines pour tous ; quantiles extraits de façon uniforme (interpolation documentée si la grille native
-      diffère ; quantiles empiriques pour les échantillons) ; seeds selon le §4.
-    - Contexte 336 pour tous, padding documenté (§4). Évalué sur le **sous-ensemble d'origines de val-B uniquement** pendant C2. L'évaluation de B sur le test se fait en C5, en même temps que celle
-      des modèles A, pour que le test ne soit lu qu'une fois.
-    - Estimation de coût préalable ; ordre de coupe du §4 ; licences signalées ; environnement séparé si nécessaire.
-- Critère de sortie : la référence bat J-7 **sur val-B** avec une borne basse d'IC > 0 à chaque niveau (sinon révision : on n'ablate pas
-  une référence défaillante) ; effet minimal détectable ≤ 2 %, sinon application de la règle de repli du §4 (origines, puis seeds, puis seuil relevé au MDE et déclaré) avant C3 ; courbe
-  d'apprentissage rapportée ; un gain > 30 % sur LightGBM ou sur le meilleur zero-shot est traité comme une fuite
-  possible ; E2 à E5 rédigés comme comparaisons de systèmes (sur val-B, puis confirmés sur le test en C5).
-- Résultat :
-
-### C3 — Axe (c) : partage multi-niveaux et réconciliation
-- Décisions attendues : (i) architecture : multi-tâches ou par niveau ; (ii) post-traitement : aucun, BU ou MinT.
-- Inputs pré-rédigés :
-  - `/spec` :
-    - Bras 1 « par niveau » (variante) : 3 modèles (poste, bâtiment, bas), **chacun de la taille de la référence (≈ 2 M)**,
-      T/3 tokens chacun : **même nombre de tokens par niveau** que le bras 3 (P4) et **FLOPs totaux égaux** (P10) ;
-      paramètres totaux ×3, déclarés ; LR : **sweep de 3 LR par bras** (sélection sur val-A ; dans le bras par niveau, une configuration = un même LR pour les 3 modèles, soit 3 configurations par bras comme l'exige M3), puis 5 seeds au meilleur LR.
-    - Suivi de la loss val-A **par niveau** pendant l'entraînement du bras 3 (surapprentissage possible au niveau poste,
-      P4), rapporté dans E6.
-    - Contrôle secondaire, **après C5 et seulement si le budget le permet** : bras par niveau à paramètres totaux égaux
-      (3 × ≈ 0,67 M, réduction par d_model, FLOPs ≈ 1/3), non décisionnel.
-    - Bras 3 « multi-tâches » (référence) : la référence C2 (cellule réutilisée, pas de nouvel entraînement si le protocole est
-      identique).
-    - Post-traitements (sans entraînement) : BU et MinT sur la médiane, appliqués **à la fois** au bras 1 et au bras 3
-      (soit 6 sorties). Décision (ii) prise sur l'architecture retenue en (i) ; les autres combinaisons sont rapportées
-      de façon descriptive.
-    - Décision (i) sur le WQL, bras non réconciliés (P2) ; décision (ii) sur le MASE de la médiane ; cohérence rapportée avec et sans réconciliation, pour les 2 architectures.
-      Comparaisons prédéclarées du §4.
-    - Reste fixé à la référence C2 ; **sweep de 3 LR par bras** (sélection sur val-A ; dans le bras par niveau, une configuration = un même LR pour les 3 modèles, soit 3 configurations par bras comme l'exige M3), puis 5 seeds au meilleur LR. Le bras 3 réutilise son sweep de C2 (même protocole). Contrôle à
-      ×2 tokens (P8), 1 seed, appliqué **aux deux bras**, chacun à son LR retenu.
-    - Condition à déclarer : déséquilibre du nombre de séries par niveau (12 postes).
-- Critère de sortie : critère du §4 appliqué à (i) et (ii) sur val-B (Holm pour (ii)) ; E6 et E6b statués (chiffres finaux en C5).
-- Résultat :
-
-### C4 — Axe (b) : attention temporelle seule ou temporelle + groupe ; 2×2 conditionnel
-- Décision attendue : attention de groupe retenue ou non.
-- Inputs pré-rédigés :
-  - `/spec` :
-    - Base : architecture retenue en C3 (cellule réutilisée). Bras « groupe » : attention de groupe (design C0). Définition
-      du groupe selon la stratégie : **multi-tâches** = sous-arbre de poste (tous niveaux) ; **par niveau** = frères de
-      même niveau dans le même poste (bâtiments d'un poste, nœuds bas d'un bâtiment ; au niveau poste, l'ensemble des
-      postes).
-    - Paramètres égaux (±5 %) par ajustement de d_ff (§4), mêmes tokens ; FLOPs rapportés ; contrôle à FLOPs égaux si
-      l'écart dépasse 20 %.
-    - Même échantillonnage (batchs par sous-arbre depuis C2) ; diffèrent seulement le mécanisme d'attention et
-      l'ajustement de taille qu'il impose (limite déclarée).
-    - 2×2 déclenché si (b) est retenu **ou** non concluant avec g ≥ 1 %, et si (c) a été tranché (retenu ou rejeté).
-      Une seule cellule à ajouter (b sur l'architecture non retenue en C3), ≈ 0,7 h, soumise à accord. Décision : la
-      meilleure des 4 cellules selon le critère du §4 contre la référence ; l'interaction est rapportée de façon
-      descriptive.
-    - Contrôle à ×2 tokens (P8). E4 mis en regard à titre d'indice seulement.
-- Critère de sortie : E7 statué ; E8 statué ou « non déclenché » avec la raison.
-- Résultat :
-
-### C5 — Axe (a), contrôle d'échelle, évaluation finale et architecture figée
-- Décision attendue : configuration figée pour l'étude de dimensionnement.
-- Inputs pré-rédigés :
-  - `/spec` :
-    - Axe (a) : masque bidirectionnel (réf.) vs causal, décodage en une passe fixé, mêmes positions supervisées (futur
-      seulement) dans les deux bras ; erreur par pas d'horizon rapportée ; base = configuration retenue après C4 ;
-      budget égal (M3) ; 3 LR, 5 seeds ; contrôle à ×2 tokens ; décision sur val-B.
-    - Contrôle d'échelle à ≈ 1 M sur l'axe désigné au §4 (P1), même volume de données, même protocole ; conséquence
-      prévue au §3 P1.
-    - **Gel** : toutes les décisions sont consignées dans le plan et committées **avant** l'évaluation finale.
-    - **Évaluation finale unique sur le test** : toutes les cellules qui ont servi aux décisions (référence, bras C3,
-      C4 et C5, contrôle d'échelle), plus B (zero-shot, LightGBM), plus J-1 et J-7, sur les mêmes origines. Les chiffres
-      de E2 à E10 sont rapportés sur le test. Un écart de classement entre val-B et test est signalé, sans changer les
-      décisions.
-    - Synthèse : tableau E6 à E10 avec IC (val-B et test) ; configuration finale (E11) ; limites (échelle, synthétique,
-      horizon 48, pas de covariables, OFAT hors 2×2, ratio tokens/paramètres, ordre des axes) ; format du journal confirmé.
-- Critère de sortie : E9 et E10 statués ; test lu une seule fois (vérifiable dans `runs.csv`) ; E11 validé ; CHANGELOG
-  à jour.
-- Résultat :
+### C5' — Livraison
+- Inputs pré-rédigés (`/spec`) : tag `v0.1` (semver) ; fiche du modèle (finalité, conditions, limites, rien
+  d'entraîné de publié sauf décision Q-v4-7 ; **aucune section « performance »** au-delà de V4, présenté comme test de
+  fonctionnement) ; `docs/contrat-projet-B.md` (installation depuis le tag, schéma et
+  version, métriques de référence, format de `runs.csv`, politique de compatibilité) ; test V7.
+- Critère de sortie : V7 ; PR relue par l'utilisateur.
 
 ## 7. Budget et risques
-- **Budget total estimé (v3)** : base ≈ **8,5 h CPU**. C1 ≈ 0,2 h. C2 ≈ 2,3 h : référence, sweep, 5 seeds, A/A et
-  courbe d'apprentissage ≈ 1,3 h ; B sur le sous-ensemble val-B ≈ 1 h, **non mesuré**. C3 ≈ 1,3 h (bras 1 : 3 LR + 5 seeds ≈ 0,7 h ; ×2 tokens sur les deux bras ≈ 0,35 h ; post-traitements et évaluation ≈ 0,2 h) : bras par niveau à FLOPs
-  égaux (P10), référence réutilisée. C4 ≈ 1,2 h. C5 ≈ 3,5 h : axe (a) ≈ 1,2 h ; contrôle à 1 M ≈ 0,7 h ; évaluation
-  finale A ≈ 0,2 h ; **B sur le test ≈ 1,4 h, non mesuré**. Options : contrôle à FLOPs égaux en C4 +0,7 h ; 2×2 +0,7 h ;
-  repli MDE (seeds 10) jusqu'à +1 h ; contrôle secondaire à paramètres égaux en C3 ≈ +0,3 h, seulement s'il reste du
-  budget après C5. **Maximum ≈ 9,9 h** hors repli MDE : aucune marge. Si les coûts de B mesurés en C1 dépassent
-  l'estimation, **B est réduit d'abord** selon l'ordre de coupe du §4, avant toute ablation ; au-delà, je vous demande votre
-  accord pour dépasser 10 h, **avant** C2. Chaque lot est soumis avec une estimation mesurée sur un run.
-- **Effet de la liste B de C0 sur le budget (v3.5)** : retrait de Moirai 2.0 et de TTM-r2, ajout de Chronos-3-tiny (≈ 25 M,
-  deux modes, val-B et test). Effet net **non estimé** : aucun coût CPU officiel n'est publié. Il sera mesuré en C1, puis
-  l'estimation de B en C2 et C5 sera révisée. Seul le mode groupé de Chronos-3-tiny est dans l'ordre de coupe (après Toto-313m groupé et TimesFM-3 groupé) ; son mode univarié n'est jamais coupé.
-- **Points ouverts explicites** : contrôle ×4 (≈ 8 M) sur Jean Zay (P1) ; **TiRex-2** (multivarié, non ajouté à B) ; **TTM** (avec le jumeau MLP-Mixer, hors programme) ; **robustesse de l'axe (a) à la taille de patch (P = 8)**, non retenue (décision C0 : budget ≈ 9,9 h au maximum, axe le moins prioritaire, effet attendu modeste) ; biais d'attention parent/enfant et autres cadences d'attention de groupe (limites de design, C0) ; horizon d'une semaine ; saisons hors chauffe ;
-  réconciliation probabiliste ; données réelles (EXPESIGNO, BuildingElectricity, avec TSFMAudit).
+- **Calcul** : C1' < 10 min ; C2' aucun ; C3' < 10 min ; C4' ≈ 1 h (référence 3 seeds × 5 min ; options ≤ 8 × 1 seed ×
+  5 min ; DDP et V8 < 2 min), **≈ 1,7 h au pire** (relances à LR/3) ; C5' aucun. **Total ≈ 1,5 h CPU, ≈ 2,2 h au
+  pire** (contre ≈ 8,5 à 9,9 h en v3.7).
+- **Agents** : C2' ≈ 5 h ; les reviewers à chaque tâche.
 - **Risques**
-  - R1 — Runs plus longs que 5 min : réduire le budget de tokens **pour tous les bras** et le déclarer (le ratio
-    tokens/paramètres baisse, P8), ou passer à la hiérarchie la moins coûteuse (en gardant au moins 8 postes), via
-    `/programme réviser`.
-  - R2 — Inférence zero-shot trop lente : appliquer l'ordre de coupe ; ne jamais évaluer les modèles sur des origines
-    différentes.
-  - R3 — Conflits de paquets : environnement séparé pour B, sans effet sur le squelette.
-  - R4 — La référence ne bat pas J-7 : arrêt avant les ablations, puis révision.
-  - R5 — Effet minimal détectable > 2 %, ou effets non concluants : révision avant C3 (P7). Un résultat « non concluant »
-    est valide : on retient alors la variante par défaut, en le déclarant.
-  - R6 — Corpus synthétique trop régulier (par exemple une réconciliation triviale) : limite déclarée ; à retester sur
-    EXPESIGNO et BuildingElectricity dans le programme réel.
-  - R7 — Classements instables entre ×1 et ×2 tokens (P8) : le choix est marqué « dépendant du budget
-    d'entraînement » et retesté dans l'étude de dimensionnement.
-  - R8 — Décisions conditionnelles à l'ordre des axes (P3) : déclaré. Le 2×2 couvre seulement l'interaction b × c.
+  - R1 — La référence ne passe pas V4 (WQL relatif ≥ 1 à un niveau) : diagnostic (sous-entraînement, P8), puis
+    `/programme réviser` ; les valeurs de C2' ne sont pas retouchées en silence.
+  - R2 — Une option diverge : corrigée comme un bogue si c'en est un ; sinon règle V4-M12 (un nouvel essai à LR/3,
+    puis étiquette « non vérifiée au LR de référence »).
+  - R3 — Le schéma canonique ne couvre pas un jeu réel de B : versionnement semver. **Politique écrite dans le
+    contrat** : avant 1.0, un passage 0.x → 0.(x+1) est **additif seulement** (les covariables vont dans une table
+    séparée) ; toute rupture fait passer la version majeure prévue à 1.0, annoncée à B.
+  - R4 — Dérive du périmètre (options sans fin) : plafond d'options (Q-v4-3).
+  - R5 — Corpus synthétique trop régulier ou dégénéré : générateur v2 et H10 sur deux seeds ; limite déclarée.
+  - R6 — Licence : A est publié sous la licence de Q-v4-7 ; aucun poids tiers n'est inclus.
 
 ## 8. Relecture du plan
-- reviewer-programme, tour 1 : score 0/100 (1 bloquant, 8 majeurs, 11 mineurs), verdict À REVOIR. Traitement : bloquant →
-  P5 ; majeurs → P6, P4/C3 (bras réconciliés pour les deux architectures, tokens par niveau), P2 (deux décisions séparées),
-  C4 (groupe défini par stratégie, batchs par sous-arbre dès C2), §4 (critère, inférence), P7 (effet minimal détectable),
-  P8 (régime d'entraînement), M4 reformulé ; mineurs → stratégie de référence fixée, B non bloquant, ordre de coupe,
-  P à trancher en C0, P1 à 1 M, option de hiérarchie B, MASE défini, comparaisons prédéclarées, règle d_ff, P9, conditions
-  écrites dans E6 à E9.
-- reviewer-programme, tour 2 : score 7/100 (0 bloquant si P5 est accepté ; 6 majeurs, 11 mineurs), verdict À REVOIR.
-  Corrigés en v2 : règle origine + horizon ≤ fin du split ; asymétrie de FLOPs du bras par niveau (P10, réduction par
-  d_model, LR commun) ; référence et défaut « non concluant = garder la référence » ; MASE (échelle sur le train) ;
-  définition de « maintenu » et règle de réduction à 1 M ; budget recalculé (B sur le test compté). Mineurs : MDE par
-  A/A ; Holm pour C3 (ii) ; limite de E8 ; contrôle ×2 tokens défini comme diagnostic ; origines de val-A ; limite
-  saisonnière de MinT ; contexte et padding des TSFM ; P9 étendu ; coûts B et groupe mesurés en C1 ; « sur val-B » en
-  C2 ; compatibilité masque/décodage en C0 ; reformulations de E3, E6, E6b, E8, E9, E10.
-  Pas de 3e tour (maximum de 2 atteint, règle de `/programme`). La v3 (arbitrages de l'utilisateur) est accompagnée d'une
-  table « remarque → correction → section », relue par l'utilisateur à la place d'une vérification par le relecteur. Points restants : les arbitrages P1 à P10, et le coût de B non mesuré (risque
-  budgétaire).
+- reviewer-programme, **tour 2** (dernier) : 6/100 (0 bloquant, 7 majeurs, 8 mineurs), À REVOIR. Points corrigés après
+  le tour 2, sans 3e relecture (maximum atteint) : N1 → V4-M14 (`D-cov`) ; N2 → V4-M15 (grille de millésimes) ; N3 →
+  V4-M16 (fiche optimisation) ; N4 → V4-M17 (30 min maintenu) ; N5 → format v1 de `runs.csv` et H18/H19 généralisés ;
+  N6 → V4-M18 ; N7 → V2bis et covariable obligatoire dans V7 ; m1 → V4-M19 ; m2 → V5 avec gradient avant clipping ;
+  m3 → budget au pire ≈ 1,7 h pour C4' ; m4 → D2 défini ; m5 → tolérances chiffrées ; m6 → cohérence avec NaN ;
+  m7 → CHANGELOG ; m8 → politique semver.
+- reviewer-programme, tour 1 : 0/100 (0 bloquant, 9 majeurs, 10 mineurs), À REVOIR. Corrigé en tour 2 : §10 ajouté
+  (Q-v4-1 à Q-v4-10) ; disponibilité datée (`issue_time`) et tests de non-fuite élargis (V4-M2) ; décisions
+  antérieures listées (V4-M9) ; schéma sans covariables en C1' (V4-M10) ; contrat pour jeux réels et `runs.csv`
+  versionné (V4-M11) ; V4 sur val-A et diagnostics de loss seuls pour les options (V4-M1) ; règle LR/3 (V4-M12) ; V8
+  multi-jeux (V4-M13) ; note de transfert complétée ; mineurs : T8 réduit et gardé, T2-CA4 et T7-CA5, « jugé », P = 16
+  ouvert, J-1 rapporté, justification à 1 seed et accord > 10 min, V6 sampler, V2 énuméré, flux `SeedSequence`,
+  C2' ≈ 5 h, fiche du modèle sans performance.
+
+## 10. Points tranchés (2026-12-16)
+Décisions de l'utilisateur (texte intégral en annexe B). Elles prévalent sur les défauts du tableau, conservé pour
+l'historique.
+- **Q-v4-1 — modifié.** `D-cov` accepté, avec un **DR synthétique réaliste** :
+  - réponse tirée **par bâtiment** (hétérogène), avec une **part de non-répondants** ;
+  - **amplitude moyenne plus faible** que 20 à 40 %, ordre de grandeur à justifier dans la fiche de conception
+    « canal de covariables » (C2'), en s'appuyant sur EXPESIGNO ;
+  - **effet rebond** après l'événement (report d'une partie de la consommation effacée) ;
+  - **événements rares** : quelques dizaines sur deux ans ; annonce la veille à 18 h avec `issue_time`.
+  Les valeurs chiffrées sont fixées dans la fiche de C2', puis dans la spec de C3'.
+- **Q-v4-5 — modifié.** CSV gzip et JSON de métadonnées pour la v0.1. Le **schéma est indépendant du format de
+  stockage** : un passage ultérieur à Parquet (pré-entraînement multi-sites) ne change pas `schema_version`. Le format
+  de stockage est déclaré séparément (`storage_format`).
+- **Q-v4-7 — provisoire.** Apache-2.0 **à titre provisoire**, à confirmer avant toute publication (politique de PI de
+  l'établissement et des projets AI.Grids et Fine4Cast). Aucune publication avant confirmation.
+- **Q-v4-2, 3, 4, 6, 8, 9, 10, 11** : défauts acceptés.
+- **Générateur (T1, H10)** : la proposition « plancher d'éclairage 0,7, base des prises 1,0 » est **refusée** (elle
+  aplatit les profils, CV à 0,903). À la place : (1) parts réalistes des usages (éclairage de l'ordre de 10 à 20 % de
+  la consommation du bâtiment, plancher nocturne ≈ 0,1 à 0,2, base des prises tertiaires ≈ 0,4 à 0,5), valeurs
+  sourcées et déclarées dans la spec ; (2) **H10 (a) révisé après observation** : critère sur les **paires d'usages
+  frères** (corrélation au pas de 30 min > 0,95 sur au plus 10 % des bâtiments, par paire et par saison, chauffage
+  d'hiver non exempté) ; la corrélation enfant/parent reste un diagnostic de T11. Si un critère échoue avec les parts
+  réalistes : BLOQUÉ avec les valeurs mesurées, sans ajustement pour passer.
+
+### Tableau des défauts proposés (historique)
+| # | Question | Défaut proposé | Justification |
+|---|---|---|---|
+| Q-v4-1 | **Covariables synthétiques** pour tester le canal (C3'), et DR | Flux dédié produisant **`D-cov`** (V4-M14) : (a) **calendrier** `known_future` (jours fériés, émis à l'avance) ; (b) **météo** : prévisions par millésimes sur une grille fixe (V4-M15) et température observée `past_only` avec 1 h de latence ; (c) **DR synthétique** : événements annoncés la veille à 18 h (`issue_time`), 2 par mois et par poste, réduction de 20 à 40 % des prises et du chauffage du bas, 1 à 3 h ; covariable `known_future` **et** effet dans la cible de `D-cov`, ré-agrégée exactement. **D reste inchangé bit à bit** | Sans DR, le canal *flexibility-aware* ne serait testé sur aucun signal ; un oracle météo serait une fuite déguisée |
+| Q-v4-2 | **Seeds et critères de V4 et V5** | V4 : référence sur **3 seeds**, critère réussi si **chaque** seed a un WQL relatif < 1 à chaque niveau (val-A). V5 : 1 seed par option ; réussi si aucun NaN ni Inf dans la loss et la norme du gradient, **et** loss d'entraînement moyenne sur les 10 derniers % du run < 0,9 × celle des 10 premiers % | Critères opérationnels, déclarés à l'avance |
+| Q-v4-3 | **Taille de référence et plafond d'options** | Référence ≈ 2 M ; préréglages de config 1, 2, 4 et 8 M (4 et 8 M : instanciation, forward et un pas seulement, sans entraînement CPU) ; **8 options au plus** en v0.1 | Tenir le budget et la gamme 1 à 10 M sans dérive |
+| Q-v4-4 | **Lecture de val-B et du test dans A** | Ni val-B ni le test ne sont lus par A (V4 sur val-A) ; la garde du test reste en place | Laisse val-B et le test intacts au cas où B réutiliserait le corpus D (Q-v4-9) |
+| Q-v4-5 | **Format de sérialisation du schéma** | DataFrame pandas long en mémoire ; sur disque, CSV compressé (gzip) plus un JSON de métadonnées (`schema_version`, `level_names`, fréquence, fuseau), sans nouvelle dépendance ; Parquet en option si `pyarrow` est présent | Dépendances autorisées : numpy et pandas |
+| Q-v4-6 | **NRMSE** | Retiré de A (transféré à B) ; A garde WQL, MASE, cohérence, erreur par pas | Liste minimale de la demande |
+| Q-v4-7 | **Licence de A et publication** | Code sous **Apache-2.0** ; aucun poids publié en v0.1 (rien d'entraîné à grande échelle) ; `push_to_hub` non utilisé, seul `save_pretrained` en local est testé | Compatible avec les licences des dépendances ; pas de dépendance à un hub |
+| Q-v4-8 | **Validation du dossier de conception** | Validation **par lot** (2 lots), avec possibilité de rejeter une fiche individuellement | Évite 12 allers-retours |
+| Q-v4-9 | **Le projet B réutilisera-t-il le corpus D et ses splits** (val-B, test) ? | Oui, possiblement : d'où Q-v4-4 | Décide ce que A peut lire |
+| Q-v4-11 | **Budget de C4' au pire** | Accord de principe pour ≈ 1,7 h au pire (relances à LR/3 comprises) ; l'accord formel reste demandé avant le lancement, avec une estimation mesurée | `compute.md` |
+| Q-v4-10 | **Covariables dans les ablations transférées à B** (C3 à C5 de v3.7) | Désactivées, comme en v3.7, sauf décision de B ; écrit dans la note de transfert | Conserver les conditions D des affirmations E6 à E10 |
 
 ## 9. Révisions
 | Version | Date | Changement | Raison | Validé par l'utilisateur |
@@ -445,8 +293,100 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 | v3.5 | 2026-12-15 | Clôture de C0 : liste B (Moirai 2.0 et TTM-r2 retirés, Chronos-3-tiny ajouté et placé dans l'ordre de coupe après Toto-313m) ; licences ; précisions MinT (pas de centrage, s1 = médiane des λ_h, plancher journalisé, extension maison) ; réglages B à déclarer en C2 ; test de padding Toto, chargement Chronos et choix torch pur / Transformers dans les inputs de C1 ; TiRex-2 et TTM en points ouverts | Décisions de l'utilisateur, sans relecture | **oui** (2026-12-15) |
 | v3.6 | 2026-12-15 | Ordre de coupe de B corrigé (Toto-313m groupé, puis TimesFM-3 groupé, puis Chronos-3-tiny groupé ; Chronos-3-tiny univarié jamais coupé) ; test d'indépendance au batch de Chronos-2 et Chronos-3 ajouté à C1 ; torch pur validé sous réserve de l'API du mixin | Décisions de l'utilisateur, sans relecture | **oui** (2026-12-15) |
 | v3.7 | 2026-12-15 | §4 « Inférence » : trois niveaux (seeds × postes × blocs de 2 jours, sensibilité à 7 jours), ≥ 5 000 tirages ; §4 « Effet minimal détectable » : porte de C2 sur le WQL à α = 5 %, MDE à α/2 sur le MASE pour C3 (ii) rapporté sans être une porte ; spec C1 validée | Réponses de l'utilisateur à `/spec` C1, sans relecture | **oui** (2026-12-15) |
+| v4 | 2026-12-16 | Scission en projets A et B ; programme recentré sur la conception, l'implémentation et la livraison du squelette ; benchmark B, T5, T6, C3 à C5 et E2 à E11 transférés ; nouveaux cycles C1' à C5' ; canal de covariables obligatoire ; contrat avec B ; règle des commits WIP | Nouvelle contrainte de l'utilisateur (second projet lancé) | **oui** (2026-12-16), avec modifications de Q-v4-1, Q-v4-5 et Q-v4-7 et révision de H10 (annexe B) |
 
-## Annexe A — Demande d'origine
+## Annexe A — Demande de révision v4 (recopiée telle quelle)
+> **Nouveau périmètre.** Le programme est scindé en deux projets menés en parallèle :
+> - **Projet A (ce dépôt, ce programme)** : concevoir et implémenter une architecture transformer vierge,
+>   pré-entraînable, pour un modèle de fondation léger, souverain, frugal (1–10 M de paramètres) et spécialisé énergie
+>   (in-domain). Un jumeau Mixer viendra plus tard.
+> - **Projet B (dépôt séparé)** : benchmark sur des jeux réels (OPSD, EXPESIGNO, Liander 2024…), modèles existants de
+>   la littérature, puis identification de la meilleure architecture par la démarche L → B → A, appliquée au
+>   squelette du projet A.
+>
+> Ce programme ne produit donc plus aucune conclusion comparative. Il conçoit, justifie, implémente, teste et livre
+> le squelette.
+>
+> **Ce qui sort du programme (transféré au projet B)** : le benchmark zero-shot B (liste, réglages, cost_probe de B,
+> tests de padding de Toto et d'indépendance au batch), T5 (bootstrap, Holm, MDE, A/A), T6 (réconciliation BU et
+> MinT, sensibilités), les cycles C3 à C5 et les affirmations E2 à E11. Archive ces éléments dans une note
+> notes/transfert-projet-B.md, avec les décisions déjà prises (P1 à P10, H14, H15, réglages de B, MinT), pour qu'ils
+> soient repris tels quels.
+>
+> **Ce qui reste** : notes de C0 (base de la conception), T1 générateur, T2 splits et garde du test, T3 J-1/J-7, T4
+> métriques minimales (WQL, MASE, cohérence, erreur par pas), T7 runner et runs.csv. Extra : torch, huggingface_hub et
+> safetensors seulement ; les paquets des modèles B sortent.
+>
+> **Cycles proposés (à affiner)** : C1' socle réduit (T1 à T4 et T7) ; C2' conception (une fiche de décision par
+> composant : tokenisation et patch, normalisation d'instance, encodage positionnel, masque (référence et option),
+> attention temporelle et attention de groupe, canal de covariables (passées et futures connues), plongement de
+> niveau, tête quantile, objectif de pré-entraînement, pondération multi-tâches, dimensionnement a priori (d_model,
+> couches, têtes, ratio tokens/paramètres), mélange de données de pré-entraînement (réelles et synthétiques) ; chaque
+> fiche contient la motivation, le niveau de preuve explicite (ablation publiée forte, faible, analogie de domaine,
+> ou intuition, étiquetée comme telle), l'argument propre à l'énergie (saisonnalités jour/semaine, hiérarchie
+> d'agrégation, thermosensibilité, DR), le coût, ce que le projet B devra tester ; relecture par reviewer-programme,
+> puis validation de l'utilisateur) ; C3' implémentation (nn.Module avec PyTorchModelHubMixin, chaque option est un
+> réglage de config ; tests unitaires obligatoires : formes, absence de fuite du futur (test par perturbation),
+> isolation des groupes, causalité du masque causal, décompte des paramètres et des FLOPs ; coût mesuré par option) ;
+> C4' vérification par entraînement sur le corpus synthétique (le modèle de référence bat J-7 sur val à tous les
+> niveaux, et chaque option s'entraîne sans divergence (loss décroissante, pas de NaN) ; ce sont des tests de
+> fonctionnement, aucun classement des options ; boucle de pré-entraînement prête pour plusieurs jeux de données et
+> pour DDP (Jean Zay)) ; C5' livraison (tag v0.1, fiche du modèle, documentation de l'interface pour le projet B).
+>
+> **Changements de fond** : le canal de covariables futures connues (DR, météo, calendrier) devient un élément
+> obligatoire de l'architecture (désactivable par config), et non plus un canal « désactivé » : la finalité est une
+> prévision flexibility-aware. Contrat avec le projet B, que tu documentes : B installe A depuis un tag Git
+> (dépendance à sens unique). A définit le schéma de données canonique (identifiant opaque, niveau, parent,
+> horodatage, cible, covariables passées et futures connues), les métriques de référence et le format de runs.csv. Le
+> générateur synthétique produit déjà ce schéma. La règle « commits WIP autorisés sur la branche de travail » prévue
+> pour la clôture de C1 est à intégrer dans cette révision.
+
+## Annexe B — Validation de la v4 par l'utilisateur (2026-12-16, recopiée telle quelle)
+> Plan v4 : validé, avec les modifications suivantes.
+>
+> Q-v4-1 : D-cov accepté, mais le DR synthétique doit être plus réaliste :
+> - réponse tirée par bâtiment (hétérogène), avec une part de non-répondants ;
+>   amplitude moyenne plus faible que 20–40 % (ordre de grandeur à justifier
+>   dans la fiche de conception, en s'appuyant sur EXPESIGNO) ;
+> - effet rebond après l'événement (report d'une partie de la consommation
+>   effacée) ;
+> - événements rares (quelques dizaines sur deux ans) ; annonce la veille à 18 h
+>   avec issue_time, comme proposé.
+>
+> Q-v4-5 : CSV gzip + JSON pour la v0.1. Le schéma doit être indépendant du
+> format de stockage : un passage ultérieur à Parquet (pré-entraînement
+> multi-sites) ne doit pas changer la version du schéma.
+>
+> Q-v4-7 : Apache-2.0 à titre provisoire, à confirmer avant toute publication
+> (politique de PI de l'établissement et des projets AI.Grids/Fine4Cast).
+>
+> Q-v4-2, 3, 4, 6, 8, 9, 10, 11 : défauts acceptés.
+>
+> T1 (H10) : je refuse la proposition « plancher d'éclairage 0,7, base des prises
+> 1,0 ». Elle fait passer le test en aplatissant les profils (le CV passe tout
+> juste, 0,903), donc en retirant le signal. À la place, deux changements :
+>
+> 1. H3/H4, parts réalistes des usages : baisser la part de l'éclairage (de
+>    l'ordre de 10–20 % de la consommation du bâtiment ; ordres de grandeur à
+>    sourcer et à déclarer), avec un plancher nocturne réaliste (≈ 0,1–0,2,
+>    éclairage de sécurité) et une base des prises tertiaires ≈ 0,4–0,5 (veille,
+>    serveurs). Les valeurs exactes sont à proposer et à déclarer dans la spec.
+> 2. H10 (a) révisé : la dégénérescence à exclure, ce sont des frères qui se
+>    recopient, pas un enfant corrélé à son parent parce qu'il domine le
+>    bâtiment (ce qui est réaliste). Nouveau critère (a) : pour chaque paire
+>    d'usages frères et chaque saison, la corrélation au pas de 30 min dépasse
+>    0,95 sur au plus 10 % des bâtiments (chauffage d'hiver non exempté ici,
+>    puisqu'il s'agit de paires de frères). La corrélation enfant/parent reste
+>    un diagnostic dans T11, sans être un critère. Trace cette révision dans la
+>    spec comme « révisée après observation », avec cette justification.
+>
+> Si (a) révisé, (b), (c) ou (d) échouent avec les parts réalistes, réponds
+> BLOQUÉ avec les valeurs mesurées, sans ajuster les paramètres pour passer.
+>
+> Ensuite : reporte la v4 dans plan.md, amende la spec, montre-moi le texte de la
+> règle WIP avant de la committer, termine T1 avec les reviewers et poursuis C1'.
+
+## Annexe C — Demande d'origine (v0)
 
 > imaginons que j'aimerais créer une architecture transformer vierge, qui servirait de base pour un TSFM destiné à la prévision énergétique multi-échelle (éventuellement hiérarchique et avec de l'apprentissage multi-tâches entre les différents niveaux d'aggrégation si cela est pertinent : sous-comptage, bâtiment, poste/transformateur) à court-terme, et en parcourant la littérature et à partir d'un benchmark de modèles existants que l'on pourrait faire (Chronos 2, Times-FM 3, Toto et autres pertinents) d'identifier les éléments d'architecture les plus pertinents dans ce but (decoder-only, encoder-decoder, attention temporelle, attention de groupe...), le tout évidemment en s'appuyant sur une méthodologie scientifique rigoureuse et précise avec notamment :
 >
@@ -456,7 +396,7 @@ n'est pas couverte (contrôle ×4 : point ouvert, P1).
 >
 > J'aimerais également un avis sur la pertinence et le réalisme d'une telle approche d'un point de vue méthodologique notamment
 
-## Annexe B — Corrections et réponses de l'utilisateur (2e message, résumé fidèle)
+## Annexe D — Corrections et réponses de l'utilisateur (2e message, résumé fidèle)
 
 Contenu intégré aux §1, §3 et §4. Points saillants :
 - §0 Contexte : TSFM « Tiny » (AI.Grids, Pipeline B), spécialiste de 1 à 10 M ; dimensionnement traité dans une étude
