@@ -1,6 +1,6 @@
 # Transfert vers le projet B : décisions et éléments retirés du programme `tsfm-tiny-archi`
 
-- Statut : **brouillon**, en attente de la validation de la révision v4 du plan
+- Statut : **brouillon**, en attente de la validation de la révision v4 du plan (complété après le tour 1 de relecture)
 - Date : 2026-12-16
 - Origine : `programmes/tsfm-tiny-archi/plan.md` v3.7 (commit 3e5ecde) et `specs/c1-socle.md` (même commit)
 - Objet : le programme est scindé (révision v4). Le projet A conçoit et livre le squelette ; le **projet B** (dépôt
@@ -8,7 +8,7 @@
   prises pour qu'elles soient reprises par le projet B sans être rediscutées. Les extraits ci-dessous sont **copiés
   mécaniquement** du plan et de la spec (aucune reformulation). Les décisions de conception reprises par le projet A
   (patch 16, contexte 336, horizon 48, masque bidirectionnel de référence, design de l'attention de groupe, tête
-  multi-niveaux) restent dans le plan A et sont aussi listées ici pour mémoire.
+  multi-niveaux) restent dans le plan A comme valeurs de référence, et sont **aussi recopiées** ici (§3).
 
 ## 1. Ce qui est transféré
 - Benchmark zero-shot B : liste des modèles, réglages déclarés, ordre de coupe, licences, `cost_probe` de B, test de
@@ -65,6 +65,31 @@
 | Ordre de coupe (si budget) | **B est réduit avant toute ablation** (B est une référence non causale). 1. Sous-échantillon d'origines (ex. 1 jour sur 2) pour TimesFM-3 et Toto-313m : ces modèles sont comparés sur ce sous-échantillon, où **tous** les autres modèles sont aussi scorés ; 2. retrait de Toto-313m groupé, puis de TimesFM-3 groupé, puis de **Chronos-3-tiny groupé** ; 3. retrait de TiRex. **Chronos-3-tiny en mode univarié n'est jamais coupé** (modèle le moins coûteux de B, référence actuelle de la famille Chronos). Ensuite seulement : 2×2, puis contrôle ×2 tokens limité à l'axe (c). C3 et C4 ne sont jamais réduits pour faire place à B | utilisateur + relecture |
 | Contamination | Nulle par construction (synthétique). TSFMAudit pour le réel | utilisateur |
 | Licences | Vérifiées en C0 (`notes/tsfm-fiches-modeles-B.md`). TimesFM-3 : poids sous TimesFM Non-Commercial License v1.0, usage recherche autorisé, **ni redistribution des poids ou d'un dérivé (fine-tuning compris), ni production** : poids gardés dans un cache hors dépôt, jamais versionnés ni publiés. Chronos-2, Chronos-3, Toto-2.0 : Apache-2.0 ; TiRex : NXAI Community License ; LightGBM : MIT | utilisateur + C0 |
+
+| Cadre | Bac à sable : synthétique, CPU local, plan transposable. Jean Zay réservé à la suite. Aucune donnée confidentielle | utilisateur |
+| Hiérarchie | Poste → bâtiment → {sous-compteurs + 1 nœud résidu « non sous-compté »}, avec des sommes exactes. **≥ 8 postes**. **Option A retenue** : 12 postes × 6 bâtiments × (3 + 1) = **372 séries**. L'option B (8 × 12 × 4 = 488) n'est plus à implémenter, sauf si le coût mesuré en C1 rend A impraticable (alors `/programme réviser`) | utilisateur |
+| Hétérogénéité | Profils résidentiel et tertiaire ; thermosensibilité via une température synthétique, générée et stockée mais **non fournie** aux modèles | utilisateur |
+| Période, splits (P6) | 2025-05-01 + 730 j ; train / val-A / val-B / test contigus, dates au §3 P6 ; identiques pour toutes les séries | P6 |
+| Multi-échelle | Spatiale seulement, pas de 30 min | utilisateur |
+| Contexte / horizon | 336 / 48, figés et repris par l'étude de dimensionnement ; horizon d'une semaine reporté (limite) | utilisateur |
+| Axe (a) (C0) | Masque causal vs bidirectionnel ; **référence : bidirectionnel** ; décodage fixé en une passe avec tokens futurs masqués ; seules les positions futures sont supervisées dans les deux bras (objectif et supervision fixés) | utilisateur (C0) |
+| Taille de patch | **P = 16** en entrée et en sortie, dans tous les bras (21 patchs de contexte, 3 patchs de sortie ; valeur de Chronos-2). Contrôle de robustesse à P = 8 **non retenu** (point ouvert, §7) | utilisateur (C0, 2026-12-15) |
+| Attention de groupe (C0) | Design Chronos-2 : masque 2D construit à partir d'un `group_id` ; alternance attention temporelle / attention de groupe **à chaque bloc** ; RoPE dans le temps seulement, aucun encodage de position dans le groupe ; groupes de tailles hétérogènes dans un même batch ; l'attention de groupe s'applique aussi aux patchs futurs masqués. Groupes du plan inchangés (C4). **Limites déclarées** : biais d'attention parent/enfant et autres cadences (Toto 11:1, Toto 2.0 en dernière couche) hors périmètre | utilisateur (C0) |
+| Tête multi-niveaux (C0) | Plongement de niveau additif sur les tokens ; normalisation par instance sur le contexte seul ; pinball 9 quantiles. Pondération P4 **déclarée comme condition** (aucune comparaison contrôlée publiée) | utilisateur (C0) |
+| Sortie | 9 quantiles (0,1 … 0,9) ; médiane = q0,5 | utilisateur |
+| Covariables | Aucune. Canal de covariables futures connues présent et désactivé. Encodages calendaires identiques dans tous les bras | utilisateur |
+| Fixés dans tous les bras | Patchs, normalisation par instance, tête quantile, loss pinball, calendaire, contexte et horizon, **batchs construits par sous-arbre de poste dès la référence C2** (même échantillonnage pour tous les bras de C3 à C5) | utilisateur + relecture |
+| Stratégie de référence | Multi-tâches (un modèle pour tous les niveaux, plongement de niveau, P4). Elle sert directement de bras 3 en C3 | relecture |
+| Calcul | CPU local, device paramétrable ; ≈ 5 min visé, 10 min au maximum par run ; plafond du programme ≈ 10 h ; chaque lot est soumis avec une estimation mesurée | utilisateur |
+| Dépendances | Extra `[tsfm]` (torch CPU, paquets des modèles, lightgbm), environnement séparé si nécessaire ; smoke run sans torch | utilisateur |
+| Journal (P9) | `experiments/runs.csv` (une ligne par run, runner seul) | P9 |
+| Axes (priorité) | (c) > (b) > (a). Patching et loss fixés | utilisateur |
+
+### 3bis. Conditions D (plan v3.7, §5, verbatim)
+Condition commune à tous les E de niveau A, dite « conditions D » : ≈ 2 M de paramètres, corpus synthétique D (hiérarchie
+retenue en C1), contexte 336, horizon 48, ratio tokens/paramètres déclaré, décision sur val-B, chiffres rapportés sur le
+test, **conclusions valables pour la saison de chauffe** (val-B et test en chauffe, P6). L'extrapolation au-dessus de ≈ 2 M
+n'est pas couverte (contrôle ×4 : point ouvert, P1).
 
 ## 4. Affirmations E2 à E11 (plan v3.7, §5, verbatim)
 | # | Affirmation visée | Niveau | Cycle | Statut | Preuve |
@@ -358,7 +383,23 @@
   - [ ] T9-CA2 : un test vérifie que `cost_probe` n'accède jamais aux cibles (`-k no_targets`)
   - [ ] T9-CA3 : extrapolation testée sur des temps fictifs (`-k extrapolation`)
 
-## 7. Points ouverts transmis
+## 7. Écarts introduits par la v4 (à lire avant de reprendre C2 à C5 de v3.7)
+- **Covariables** : le squelette de A a un canal de covariables obligatoire (désactivable). Les cycles C3 à C5 de
+  v3.7 et les conditions D supposaient « Covariables : aucune ». Défaut proposé (Q-v4-10 de la proposition v4) : le
+  canal reste **désactivé** dans les ablations reprises par B, sauf décision contraire de B.
+- **Taille** : A couvre 1 à 10 M (préréglages 1, 2, 4 et 8 M) ; les affirmations E6 à E10 restent conditionnées à
+  ≈ 2 M (contrôle à ≈ 1 M).
+- **LR** : A entraîne la référence et les options au LR fixé par le dossier de conception, **sans sweep** ; le sweep de
+  3 LR sur val-A (M3, C2, C3) reste à la charge de B.
+- **Découpage du C2 de v3.7** : A garde le squelette de référence, ses tests et une vérification de fonctionnement
+  (WQL relatif à J-7 < 1 sur **val-A**, 3 seeds, aucune sélection). B reprend le sweep de LR, les 5 seeds, la courbe
+  d'apprentissage (P8), le test A/A et le MDE, le test de non-fuite au sens du C2, et tout le benchmark B.
+- **Splits** : A ne lit ni val-B ni le test du corpus D ; ils restent intacts pour B (proposition v4, Q-v4-4).
+- **Schéma et `runs.csv`** : B consomme le schéma canonique de A (version semver) et le format `runs.csv` v1 (métriques
+  au format long dans `runs_metrics.csv`), au lieu des colonnes par niveau de la spec C1 (T7).
+- **NRMSE** : retiré de A (proposition v4, Q-v4-6), à réimplémenter dans B si E2 à E5 l'utilisent.
+
+## 8. Points ouverts transmis
 - Contrôle ×4 (≈ 8 M) sur Jean Zay ; TiRex-2 ; TTM avec le jumeau MLP-Mixer ; robustesse de l'axe (a) à P = 8 ;
   biais d'attention parent/enfant ; horizon d'une semaine ; saisons hors chauffe ; réconciliation probabiliste ;
   données réelles (EXPESIGNO, BuildingElectricity, OPSD, Liander 2024) avec TSFMAudit pour la contamination.
