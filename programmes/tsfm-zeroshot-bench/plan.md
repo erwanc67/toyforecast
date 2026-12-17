@@ -225,6 +225,24 @@ Détail des questions : `docs/phase0_inventory.md` §8.
     −0,2360, vague 3 orange −0,1970. Résumé du papier : « −21 % » et « +17 % » (coefficients log lus comme des pourcentages ;
     exp(−0,214) − 1 ≈ −19,3 %). **Non fixé** : l'effet est un effet sur la consommation en log-points, alors que l'effet de
     E7c est un effet sur le skill de prévision ; l'échelle de δ et le coefficient retenu sont à trancher par l'utilisateur.
+
+    **Décision du 2026-12-17 : δ retenu (procédure, valeur à calculer)**
+    - Coefficient : Table 4, 30 min, orange, **−0,2140**, soit **−19,3 %** (exp(−0,214) − 1), pas le « −21 % » du résumé.
+      Sensibilités : total sur la plage (−0,172) ; par vague (−0,236 ; −0,197). Alertes vertes (+0,171) : **exploratoires
+      seulement**.
+    - Échelle : δ en **points de skill**, non en log-points. Procédure fixée avant toute lecture de données réelles :
+      1. série synthétique (bruit et saisonnalité du jeu synthétique du tracer bullet), effet −19,3 % injecté sur
+         18 h–20 h les jours d'alerte orange ;
+      2. gain de skill d'un prévisionniste qui connaît l'effet contre un qui l'ignore = **plafond atteignable** ;
+      3. **δ = moitié du plafond**, écrit dans ce plan **avant l'accès aux fichiers bruts**.
+    - E7c rapporte le skill sur la fenêtre **18 h–20 h** et sur la **journée entière**, avec **un δ pour chacun**.
+    - Limite déclarée : le coefficient vient du working paper, c'est-à-dire des **mêmes foyers que ceux prévus** pour le
+      benchmark (165 foyers, jeu EXPESIGNO). δ n'est donc pas indépendant des données évaluées ; il est fixé sur une
+      simulation, pas sur leurs séries.
+    - Hypothèses de bruit de la simulation : **à écrire ici**, avec le jeu synthétique du tracer bullet, avant tout calcul de
+      δ. Elles ne sont pas fixées aujourd'hui (le jeu synthétique n'existe pas encore : spec C2) ; aucune valeur
+      n'est supposée en attendant. Le plafond dépend directement de ces choix.
+    - Statut : **δ non calculé** (en attente de la spec C2 et de la simulation).
 13. Prévisions brutes hors dépôt (`$WORK` / `DATA_ROOT`) : défaut accepté (H6 levé).
 14. EXPESIGNO : **[A] / [B] non choisi** (réponse laissée telle quelle) → H8 reste ouvert, fichiers bruts toujours non lus.
 15. ECMWF : « [emplacement, conditions d'accès MARS] » laissé en blanc → H9 reste ouvert (requis au Gate 1).
@@ -372,7 +390,7 @@ Détail des questions : `docs/phase0_inventory.md` §8.
 | v1 | 2026-12-15 | Corrections issues de la relecture tour 1 (voir §8) ; questions Q-G0-1 à Q-G0-8 | Relecture | non |
 | v2 | 2026-12-16 | H1 (protocole OPSD reconstruit déclaré), H2 (dépôt `tsfm-energy-data`, accord GAEL, EXPESIGNO synthétique), H7 levé (chronologie des alertes, origine J 00:00), placebo groupe Contrôle (E7c-placebo), alignement NWP ECMWF ; annexe D | Compléments de l'utilisateur | non |
 | v2.1 | 2026-12-16 | Corrections de la vérification ciblée tour 2 (voir §8) | Relecture | **oui** (2026-12-16), annexe C comprise ; réponses : cible OPSD, affectation aléatoire, exclusions par critère déclaré (H10), météo observée à évaluer au Gate 1 (H9), Q-G0-1 à Q-G0-8 défauts acceptés ; H8 non tranché |
-| v2.2 | 2026-12-17 | Décisions du Gate 0 (voir « Gate 0 — décisions ») ; H5, H6 levés ; H8, H9 ouverts ; δ du placebo en attente de l'effet du working paper | Gate 0 | **oui** (2026-12-17) |
+| v2.2 | 2026-12-17 | Décisions du Gate 0 (voir « Gate 0 — décisions ») ; H5, H6 levés ; H8, H9 ouverts ; δ du placebo : procédure fixée (plafond simulé, moitié), valeur à calculer | Gate 0 | **oui** (2026-12-17) |
 
 ## Annexe A — Demande d'origine (recopiée telle quelle)
 
