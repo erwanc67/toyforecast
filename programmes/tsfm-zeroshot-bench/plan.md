@@ -218,6 +218,13 @@ Détail des questions : `docs/phase0_inventory.md` §8.
 12. DR : alertes orange (21) = analyse principale ; vertes (6) = exploratoire seulement. δ du placebo fixé **avant toute
     lecture des données**, à la moitié de l'effet estimé dans le working paper. **Valeur chiffrée non encore établie** :
     l'effet estimé n'est ni dans `NOTES_expesigno.md` ni dans le plan, et je n'ai pas le working paper → demandé à l'utilisateur.
+    **Relevé du 2026-12-17** (`expesigno/docs/expesigno-working-paper.pdf`, documentation lue avec l'accord de l'utilisateur ;
+    aucun fichier brut lu). Estimateur : différence de différences, effets fixes foyer et temps, erreurs groupées par foyer.
+    Table 4 (p. 14 du PDF), variable log(kWh) : Treated × Orange = **−0,2140** (30 min, p < 0,05, erreur 0,0841) et −0,1720
+    (total 18 h–20 h, p < 0,10) ; Treated × Green = +0,1710 (30 min, p < 0,10) et +0,1800. Table 5 (p. 15) : vague 1 orange
+    −0,2360, vague 3 orange −0,1970. Résumé du papier : « −21 % » et « +17 % » (coefficients log lus comme des pourcentages ;
+    exp(−0,214) − 1 ≈ −19,3 %). **Non fixé** : l'effet est un effet sur la consommation en log-points, alors que l'effet de
+    E7c est un effet sur le skill de prévision ; l'échelle de δ et le coefficient retenu sont à trancher par l'utilisateur.
 13. Prévisions brutes hors dépôt (`$WORK` / `DATA_ROOT`) : défaut accepté (H6 levé).
 14. EXPESIGNO : **[A] / [B] non choisi** (réponse laissée telle quelle) → H8 reste ouvert, fichiers bruts toujours non lus.
 15. ECMWF : « [emplacement, conditions d'accès MARS] » laissé en blanc → H9 reste ouvert (requis au Gate 1).
