@@ -1,6 +1,6 @@
 # Programme : Benchmark zero-shot des modèles de fondation (TSFM) pour la prévision énergétique locale
 
-- Slug : `tsfm-zeroshot-bench` · Statut : **validé** (v2.1, 2026-12-16) — C0 terminé, en attente du Gate 0
+- Slug : `tsfm-zeroshot-bench` · Statut : **validé** (v2.1, 2026-12-16) — Gate 0 validé (2026-12-17) — en cours : C1
 - Créé le : 2026-12-15 · Dernière mise à jour : 2026-12-16
 - Demande d'origine : annexe A (mission, recopiée telle quelle) ; annexe B (corrections et réponses de l'utilisateur,
   2e message) ; annexe C (proposition de configuration `.claude/` du nouveau dépôt, à valider) ; annexe D (sources de
@@ -199,6 +199,30 @@ mécanisme interne ni sur d'autres modèles.
     seul couple E12 sur coupure publiée : Chronos-3 × FeederBW).
   - [x] `docs/phase0_inventory.md` consolidé (2026-12-16) : 16 questions numérotées, H1–H10. **En attente du Gate 0.**
 
+### Gate 0 — décisions de l'utilisateur (2026-12-17)
+Détail des questions : `docs/phase0_inventory.md` §8.
+1. Liander : **candidat A** (Liander 2024 / benchmark OpenSTEF, 55 cibles, 15 min, 2024). La lettre était laissée en blanc
+   dans la réponse ; lue comme A d'après la description qui l'accompagne. Protocole dérogatoire à un an accepté : rolling
+   origin sur 2024, **pas de holdout saisonnier pour les baselines entraînées** (M4, Q-G0-4).
+2. Roster : proposition du §2.2, avec TS-ICL (non commerciale) et Timestral (Modified MIT) en optionnels.
+3. Extensions : proposition du §3.2, **FeederBW obligatoire** (seul couple solide pour E12 : Chronos-3 × FeederBW, saison contre saison).
+4. Socle hybride accepté ; les nouvelles dépendances sont listées dans C1.
+5. Decoder-only du tracer bullet : **TimesFM 2.5**.
+6. Tableau des réglages du §6 accepté. Règles générales : prévision indépendante du batch (`cross_learning=False`) ;
+   **`clip_nonnegative=False` partout** ; réglages écrits dans les métadonnées.
+7. NRMSE : défaut du plan (RMSE / moyenne de la cible), pour le point de contrôle uniquement ; le pivot est le skill sur MAE (H5 levé).
+8. Persistance Ensemble BuildingsBench : **ajoutée aux baselines obligatoires**.
+9. Groupe contaminé connu : **LCL + Electricity UCI**.
+10. Périodes de test et taille des agrégats : défauts acceptés (spec C2).
+11. Modèles génératifs : même nombre d'échantillons pour tous, **au moins 100** ; quantiles calculés à partir des échantillons.
+12. DR : alertes orange (21) = analyse principale ; vertes (6) = exploratoire seulement. δ du placebo fixé **avant toute
+    lecture des données**, à la moitié de l'effet estimé dans le working paper. **Valeur chiffrée non encore établie** :
+    l'effet estimé n'est ni dans `NOTES_expesigno.md` ni dans le plan, et je n'ai pas le working paper → demandé à l'utilisateur.
+13. Prévisions brutes hors dépôt (`$WORK` / `DATA_ROOT`) : défaut accepté (H6 levé).
+14. EXPESIGNO : **[A] / [B] non choisi** (réponse laissée telle quelle) → H8 reste ouvert, fichiers bruts toujours non lus.
+15. ECMWF : « [emplacement, conditions d'accès MARS] » laissé en blanc → H9 reste ouvert (requis au Gate 1).
+16. ELECTER : hors mission pour l'instant, le pipeline tourne sans.
+
 ### C1 — Création du dépôt `tsfm-energy-bench`
 - Décision attendue : dépôt prêt à recevoir les specs (configuration `.claude/` adaptée, squelette du paquet).
 - Inputs pré-rédigés :
@@ -337,6 +361,7 @@ mécanisme interne ni sur d'autres modèles.
 | v1 | 2026-12-15 | Corrections issues de la relecture tour 1 (voir §8) ; questions Q-G0-1 à Q-G0-8 | Relecture | non |
 | v2 | 2026-12-16 | H1 (protocole OPSD reconstruit déclaré), H2 (dépôt `tsfm-energy-data`, accord GAEL, EXPESIGNO synthétique), H7 levé (chronologie des alertes, origine J 00:00), placebo groupe Contrôle (E7c-placebo), alignement NWP ECMWF ; annexe D | Compléments de l'utilisateur | non |
 | v2.1 | 2026-12-16 | Corrections de la vérification ciblée tour 2 (voir §8) | Relecture | **oui** (2026-12-16), annexe C comprise ; réponses : cible OPSD, affectation aléatoire, exclusions par critère déclaré (H10), météo observée à évaluer au Gate 1 (H9), Q-G0-1 à Q-G0-8 défauts acceptés ; H8 non tranché |
+| v2.2 | 2026-12-17 | Décisions du Gate 0 (voir « Gate 0 — décisions ») ; H5, H6 levés ; H8, H9 ouverts ; δ du placebo en attente de l'effet du working paper | Gate 0 | **oui** (2026-12-17) |
 
 ## Annexe A — Demande d'origine (recopiée telle quelle)
 
