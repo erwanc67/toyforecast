@@ -236,6 +236,10 @@ Détail des questions : `docs/phase0_inventory.md` §8.
     - tests du hook git.
 - Critère de sortie : hook git testé (mêmes 13 commandes que dans `toyforecast`), tests verts, PR ouverte vers `main`.
 - Résultat :
+  - [x] Dépôt `erwanc67/tsfm-energy-bench` créé par l'utilisateur (privé), attaché et cloné (2026-12-17).
+  - [x] Configuration `.claude/` copiée et adaptée (annexe C) : PR [erwanc67/tsfm-energy-bench#1](https://github.com/erwanc67/tsfm-energy-bench/pull/1). Le push direct sur `main` demandé d'abord a été refusé par `guard_git.py` ; l'utilisateur a choisi branche + PR.
+  - [ ] `/spec` du squelette (paquet, schéma, adaptateur, dépendances du socle, tests du hook git) : à lancer.
+  - [ ] Critère de sortie (hook testé, tests verts) : non atteint.
 
 ### C2 — Phase 1 : tracer bullet
 - Décision attendue : le harness est validé de bout en bout, ou l'écart au point de contrôle est expliqué → Gate 1.
