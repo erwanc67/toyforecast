@@ -1,10 +1,71 @@
 # Programme : Benchmark zero-shot des modèles de fondation (TSFM) pour la prévision énergétique locale
 
-- Slug : `tsfm-zeroshot-bench` · Statut : **validé** (v2.1, 2026-12-16) — Gate 0 validé (2026-12-17) — en cours : C1
+- Slug : `tsfm-zeroshot-bench` · Statut : **validé** (v2.1, 2026-12-16) ; **recadrage v3 en attente de validation** (2026-12-17) — Gate 0 validé — en cours : C1
 - Créé le : 2026-12-15 · Dernière mise à jour : 2026-12-16
 - Demande d'origine : annexe A (mission, recopiée telle quelle) ; annexe B (corrections et réponses de l'utilisateur,
   2e message) ; annexe C (proposition de configuration `.claude/` du nouveau dépôt, à valider) ; annexe D (sources de
   données et documents de référence, 3e message)
+
+## 0. Recadrage de périmètre (v3, 2026-12-17) — méthodologie inchangée
+
+**Nommage.** Pour ne pas entrer en collision avec les phases 0 à 3 de la mission (qui restent les étiquettes des cycles :
+Phase 1 = tracer bullet C2, Phase 2 = C3 et C4, Phase 3 = C5), les deux périmètres demandés s'appellent ici **P1** et **P2**.
+
+| | **P1 : engagé** (cycles C0 à C5) | **P2 : extension, planifiée, non engagée** (cycle C6) |
+|---|---|---|
+| Datasets | OPSD (6 foyers résidentiels) et EXPESIGNO (165 foyers) | Liander 2024 (candidat A) ; FeederBW ; extensions retenues au Gate 0 (GoiEner, HEAPO, Ausgrid ou Fluvius) ; LCL et Electricity UCI comme groupe contaminé connu |
+| Modèles | Chronos-1 (T5), Chronos-2, Chronos-3 ; TimesFM 2.5 et 3 ; Toto 1.0 et 2.0. **Une taille par famille** (H11) | Modèles de diversité (Moirai 1.1 et 2.0, TiRex, TiRex-2, Sundial, TabPFN-TS, Kairos, TTM) ; Chronos-Bolt, TimesFM 1.0 et 2.0, `chronos-2-synth` ; optionnels (TS-ICL, Timestral, FlowState, Lag-Llama) ; **axe de taille** (Chronos-3 ×5, Toto 2.0 ×5, Bolt ×4) |
+| Covariables | Quatre régimes 0 à 3, mais **2 et 3 seulement sur EXPESIGNO** (OPSD : 0 et 1) | Régimes sur les nouveaux datasets qui les fournissent (Liander 2024 : prévisions météo versionnées) |
+| Baselines, tracer bullet, réglages gelés | Oui : toutes les baselines du §4, tracer bullet C2, tableau des réglages gelé | Réutilisés tels quels |
+| Contamination | Tableau documentaire (E2) ; OPSD et EXPESIGNO « non vus » | **E12** (contrôle avant / après, Chronos-3 × FeederBW) |
+| Questions | Q1, Q2b, Q2c, Q3, Q4 (sans axe de taille) | Q2a, Q5 (la partie E12) |
+| Gates | 0, 1 (fin de C2), 2 (fin de C3) | Un gate d'ouverture (voir C6) |
+
+**Ce que le recadrage retire de P1 (reporté en P2, pas supprimé).**
+- Les datasets Liander, FeederBW et les extensions : les décisions du Gate 0 (Liander A avec protocole d'un an, FeederBW obligatoire,
+  groupe contaminé LCL + Electricity UCI) sont conservées et passent en P2.
+- Les modèles de diversité et les optionnels, Chronos-Bolt, TimesFM 1.0 et 2.0, `chronos-2-synth`. Conséquence : P1 n'a
+  plus besoin des environnements Python 3.11 (TimesFM 1.0/2.0, MOMENT) ni de ceux de Moirai, Sundial, Kairos, TTM.
+- L'axe de taille (Q2a, E6) : une seule taille par famille ; le front de Pareto (Q4, E11) ne compare donc que des systèmes.
+- E12 (Q5) : P1 n'a aucun couple éligible (OPSD et EXPESIGNO ne recoupent la coupure d'aucun modèle). La contamination
+  est rapportée par la documentation seulement (niveau L, E2), ce qui est dit dans le rapport.
+- L'objectif de « 6 à 10 datasets » de la mission et la dérogation à un an de Liander (M4) : sans objet en P1, car OPSD
+  et EXPESIGNO ont plus de deux ans.
+- **Statistiques globales** : avec N = 2 datasets, Friedman + Nemenyi n'est pas informatif. Le plan prévoyait déjà de le
+  produire même si N est trop petit, avec cette réserve (C2) ; en P1 il est rapporté « non applicable (N = 2) » et le
+  classement repose sur les résultats par dataset, le bootstrap hiérarchique et le DM-HLN sur les tâches clés (2 en P1,
+  une par dataset). Le classement global reste du ressort de P2.
+
+**Ce que le recadrage ne retire pas.**
+- Les corrections M1 à M10, les niveaux de preuve L / B / B-intra / A, le critère « domine », le pivot (skill vs seasonal
+  naive journalier), le naïf probabiliste, la persistance Ensemble, M4 (train et val avant tous les blocs de test),
+  M6 (niveaux 1 et 2), M10 (quantile 0,5).
+- Les décisions du Gate 0 (1 à 16), le tableau des réglages d'inférence (`cross_learning=False`, `clip_nonnegative=False`
+  partout, ≥ 100 échantillons), la procédure de δ, les règles EXPESIGNO / ELECTER, la limite de 1 500 h H100 (le besoin de P1 sera estimé au Gate 1 ;
+  le plafond est partagé avec C6).
+- Les cycles C0 à C5 et leurs critères de sortie, avec la portée P1. Les lots de C3 sont réduits à (a) noyau P1,
+  (c) OPSD + EXPESIGNO, (d) covariables, agrégats, SLURM ; le lot (b) (diversité, optionnels) passe en C6.
+- Le harness reste extensible : l'interface d'adaptateur et le schéma de données de C1 sont spécifiés pour tout le
+  roster, pas seulement P1 (pas de refonte pour P2).
+
+**Ce que P1 rend plus dépendant de questions ouvertes.** EXPESIGNO fait maintenant la moitié du benchmark :
+- **H8** ([A] accord GAEL / [B] dépôt recréé) conditionne le réel de C2, tout E7c et E7c-placebo ;
+- **H9** (ECMWF / MARS, requis au Gate 1) conditionne E7b-NWP ; sans lui, P1 rapporte seulement la météo observée,
+  déclarée oracle (E7b) ;
+- sans EXPESIGNO réel, P1 ne produit que des résultats OPSD et EXPESIGNO synthétique : le Gate 2 ne pourrait pas être franchi
+  sur les volets DR et NWP.
+
+**Relecture par `reviewer-programme` : seulement aux points de passage importants.**
+- (1) **Avant le Gate 2** (fin de C3), sur le plan à jour et la liste figée des cellules du niveau 2 ;
+- (2) **Avant C4**, sur la configuration de campagne (matrice de tâches, budget, ordre de lancement).
+- Aucune relecture à chaque PR ni sur la spec du squelette de C1 : cela remplace la demande antérieure de relire la PR de
+  la spec. La règle du skill `/programme` (relecture avant validation d'un plan) est appliquée à ces deux points seulement ;
+  toute révision qui change le périmètre ou le critère « domine » reste soumise à la validation de l'utilisateur. Les reviewers de `/pipeline` (spec, méthodo, code) restent actifs
+  tâche par tâche, car c'est ce qui garde le code correct.
+
+**Hypothèse à valider (H11).** Toto : « Toto » est lu comme **Toto 1.0 et Toto 2.0**. Tailles par défaut : Chronos-1
+T5-base, Chronos-3 base, Toto 2.0 313m. Ce sont les tailles retenues dans la proposition de roster de l'inventaire (§2.2) pour le niveau 1.
+Corrige-les si tu veux d'autres tailles.
 
 ## 1. Objectif et livrables
 
@@ -36,7 +97,7 @@ nouveau dépôt est reprise de `toyforecast` et adaptée selon l'annexe C, à va
 
 - **Q1** : quel système obtient le meilleur skill score relatif au seasonal naive journalier, avec quel intervalle de
   confiance, par dataset, niveau d'agrégation, horizon et saison ? Un modèle « domine » selon le critère du §4.
-- **Q2a** (taille, intra-famille) : dans une famille multi-tailles (Chronos-3, Toto 2.0 au minimum), comment l'erreur et
+- **Q2a** [P2] (taille, intra-famille) : dans une famille multi-tailles (Chronos-3, Toto 2.0 au minimum), comment l'erreur et
   le coût d'inférence évoluent-ils avec le nombre de paramètres ?
 - **Q2b** (covariables et multivarié, à poids fixés) : pour un modèle donné qui les supporte nativement, que change le
   fait de lui fournir des covariables (calendaires, météo observée, NWP si disponible, alertes DR) ou un contexte
@@ -48,7 +109,7 @@ nouveau dépôt est reprise de `toyforecast` et adaptée selon l'annexe C, à va
   concorde-t-il avec le classement en qualité ponctuelle ?
 - **Q4** : quel est le front de Pareto erreur / coût (paramètres, mémoire maximale, latence par prévision sur CPU et GPU,
   heures GPU) ?
-- **Q5** : quels couples (modèle, dataset) présentent un risque de contamination d'après la documentation des corpus, et
+- **Q5** [P2 pour E12 ; E2 documentaire en P1] : quels couples (modèle, dataset) présentent un risque de contamination d'après la documentation des corpus, et
   les écarts observés sont-ils compatibles avec ce risque (contrôle temporel avant / après la date de coupure, M2) ?
 
 ## 3. Corrections méthodologiques
@@ -143,17 +204,17 @@ mécanisme interne ni sur d'autres modèles.
 | E2 | « Le risque de contamination du couple (M, D) est `vu` / `non vu` / `inconnu` d'après la documentation du corpus de M. » | L | C0 (tableau), mis à jour en C4 | à faire | — |
 | E3 | « Avec le protocole déclaré `opsd_checkpoint_v0`, Chronos-2 zero-shot sur OPSD (168 h → 24 h) obtient un NRMSE médian de X sur 6 foyers, à comparer, à titre indicatif, aux 75,6 % antérieurs. » | B | C2 | à faire | — |
 | E4 | « Le modèle M obtient un skill de X [IC 95 %] relatif au seasonal naive journalier sur la tâche T. » | B | C4, C5 | à faire | — |
-| E5 | « Sur la tâche T (ou le dataset D), M domine M' » au sens du critère du §4. Classement global : Friedman + Nemenyi sur datasets, puissance déclarée. | B | C5 | à faire | — |
-| E6 | « Dans la famille F (Chronos-3, Toto 2.0), l'erreur passe de X à Y entre les tailles a et b, pour un coût d'inférence de … » (pas d'effet causal de la taille seule : tokens et calcul d'entraînement varient). | B (intra-famille) | C4, C5 | à faire | — |
+| E5 | « Sur la tâche T (ou le dataset D), M domine M' » au sens du critère du §4. Classement global : Friedman + Nemenyi sur datasets, puissance déclarée ; **en P1 (N = 2) : non applicable, résultats par dataset seulement**. | B | C5 | à faire | — |
+| E6 [P2] | « Dans la famille F (Chronos-3, Toto 2.0), l'erreur passe de X à Y entre les tailles a et b, pour un coût d'inférence de … » (pas d'effet causal de la taille seule : tokens et calcul d'entraînement varient). | B (intra-famille) | C4, C5 | à faire | — |
 | E7a | « Fournir à M les covariables calendaires change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
-| E7b | « Fournir à M la météo observée sur l'horizon (oracle, non disponible en opération) change son erreur de X % [IC] sur T ; fournir la NWP émise avant l'origine la change de Y % [IC]. » | B-intra | C4, C5 | à faire | — |
-| E7c | « Pour les foyers du groupe Engagement, fournir à M les alertes DR émises avant l'origine (origine J 00:00 locale) change son erreur, sur les fenêtres DR de T, de X % [IC] (n événements). » Exploratoire si n est trop faible (compté en C0 sur 27 alertes). Conditionné à l'accord GAEL (H2). | B-intra | C4, C5 | à faire | — |
+| E7b [P1 ; NWP conditionné à H9] | « Fournir à M la météo observée sur l'horizon (oracle, non disponible en opération) change son erreur de X % [IC] sur T ; fournir la NWP émise avant l'origine la change de Y % [IC]. » | B-intra | C4, C5 | à faire | — |
+| E7c [P1, conditionné à H8] | « Pour les foyers du groupe Engagement, fournir à M les alertes DR émises avant l'origine (origine J 00:00 locale) change son erreur, sur les fenêtres DR de T, de X % [IC] (n événements). » Exploratoire si n est trop faible (compté en C0 sur 27 alertes). Conditionné à l'accord GAEL (H2). | B-intra | C4, C5 | à faire | — |
 | E7c-placebo | Critère **principal** fixé à l'avance : l'effet de la covariable DR chez Engagement moins le même effet chez Contrôle, IC 95 % qui exclut 0. Critère **placebo** : équivalence de l'effet chez Contrôle à 0 dans une marge δ fixée au Gate 0 (IC 90 % inclus dans ±δ, TOST) ; « non concluant » si l'IC du placebo est plus large que l'effet observé chez Engagement. Formulation : « un effet placebo non nul indique que le gain lié à la covariable DR chez M n'est pas propre au groupe Engagement » ; affectation aléatoire Contrôle / Traité confirmée (working paper, section 1 ; analyse d'origine en différence de différences), donc la différence Engagement − Contrôle se lit comme l'effet de l'alerte sur l'apport de la covariable ; limite déclarée : échantillon non représentatif de la population. | B-intra | C4, C5 | à faire | — |
 | E8 | « Fournir à M un contexte multivarié (groupe de séries) change son erreur de X % [IC] sur T. » | B-intra | C4, C5 | à faire | — |
 | E9 | « Regroupés par famille d'architecture, les systèmes se classent ainsi … » (descriptif ; nombre de systèmes par famille donné ; aucun test entre familles ; aucune conclusion au niveau « famille »). | B | C5 | à faire | — |
 | E10 | « Le classement probabiliste (CRPS/WQL) concorde / diverge du classement ponctuel » : tau de Kendall [IC bootstrap], critère fixé au Gate 0 ; calibration (couverture 80 % et 90 %). | B | C5 | à faire | — |
 | E11 | « M est sur le front de Pareto erreur / coût pour … » | B | C5 | à faire | — |
-| E12 | « Pour M sur D (public avant la date de coupure de M), la différence de skill (après − avant la coupure), nette de la même différence pour les baselines et les modèles “non vu” sur les mêmes origines (différence de différences), vaut X [IC 95 %]. Une valeur positive est compatible avec un risque de contamination ; une valeur nulle ne l'exclut pas. » Critère fixé à l'avance : IC qui exclut 0. Éligibilité **par segment** : la partie de D antérieure à la coupure de M était publique avant cette coupure, et les origines « après » proviennent de données publiées après (datasets publiés par versions ou en flux). Groupe de comparaison fixé au Gate 0 (défaut : seasonal naive et modèles « non vu » sur les mêmes origines) ; hypothèse de tendances parallèles déclarée ; écart date de coupure / date de sortie de M rapporté. Datasets publiés en une fois après la sortie de M exclus (ne peuvent pas avoir été vus). **Si aucun couple n'est éligible : E12 « non statuable », écrit tel quel.** | B | C4, C5 | à faire | — |
+| E12 [P2] | « Pour M sur D (public avant la date de coupure de M), la différence de skill (après − avant la coupure), nette de la même différence pour les baselines et les modèles “non vu” sur les mêmes origines (différence de différences), vaut X [IC 95 %]. Une valeur positive est compatible avec un risque de contamination ; une valeur nulle ne l'exclut pas. » Critère fixé à l'avance : IC qui exclut 0. Éligibilité **par segment** : la partie de D antérieure à la coupure de M était publique avant cette coupure, et les origines « après » proviennent de données publiées après (datasets publiés par versions ou en flux). Groupe de comparaison fixé au Gate 0 (défaut : seasonal naive et modèles « non vu » sur les mêmes origines) ; hypothèse de tendances parallèles déclarée ; écart date de coupure / date de sortie de M rapporté. Datasets publiés en une fois après la sortie de M exclus (ne peuvent pas avoir été vus). **Si aucun couple n'est éligible : E12 « non statuable », écrit tel quel.** | B | C4, C5 | à faire | — |
 
 ## 6. Cycles
 
@@ -161,10 +222,11 @@ mécanisme interne ni sur d'autres modèles.
 |---|---|---|---|---|---|---|
 | C0 | Phase 0 : roster, datasets (dont source Liander), tableau de contamination, socle, définitions de métriques → **Gate 0** | — | /research ×5, consolidation dans `docs/phase0_inventory.md` | ≈ 3 à 5 h d'agents, aucun calcul | Rapport complet ; chaque fait sourcé ou « à vérifier » ; questions du Gate 0 posées ; validation de l'utilisateur | à faire |
 | C1 | Dépôt `tsfm-energy-bench` créé avec la configuration `.claude/` validée (annexe C) | C0 (Gate 0), annexe C validée | création par l'utilisateur, /spec, /pipeline | ≈ 1 h, aucun calcul | Dépôt créé par l'utilisateur ; config copiée et adaptée ; hook git testé ; tests du squelette verts | à faire |
-| C2 | Phase 1, tracer bullet : harness de bout en bout validé (ou écart OPSD expliqué) → **Gate 1** | C1 ; accord GAEL pour EXPESIGNO réel | /spec, /pipeline, /analyse | CPU local ; Chronos-2 et un decoder-only sur OPSD et sur EXPESIGNO synthétique (réel après accord GAEL), 1 tâche ; < 10 min par run sinon accord | Tests verts ; toutes les métriques et les tests statistiques produits ; une figure ; E3 rapporté ; budget GPU de C3–C4 estimé | à faire |
-| C3 | Phase 2a : tous les adaptateurs (modèles et datasets validés) passent la mini-tâche → **Gate 2** | C2 (Gate 1) | /spec par famille ou lot, /pipeline | CPU local + quelques heures GPU de test (< 2 % du plafond) | Chaque adaptateur passe le test de cohérence sur la mini-tâche ou a une raison d'absence écrite ; scripts SLURM générés et testés sur un job court | à faire |
-| C4 | Phase 2b : campagne Jean Zay (niveau 1 puis niveau 2 selon le budget) | C3 (Gate 2), accord sur le budget | /spec (config de campagne), /pipeline (exécution) | ≤ plafond GPU (H3), estimation validée au Gate 1 et revue au Gate 2 | Toutes les cellules du niveau 1 présentes ou documentées ; prévisions brutes et métriques en Parquet avec métadonnées | à faire |
-| C5 | Phase 3 : analyse et rapport | C4 | /analyse, /spec (script de figures), /pipeline | CPU (recalcul des métriques) | `docs/benchmark_report.md` ; figures regénérées par un script unique ; E4 à E12 statués ; définition du « terminé » (mission §8) remplie | à faire |
+| C2 | [P1] Phase 1, tracer bullet : harness de bout en bout validé (ou écart OPSD expliqué) → **Gate 1** | C1 ; accord GAEL pour EXPESIGNO réel | /spec, /pipeline, /analyse | CPU local ; Chronos-2 et un decoder-only sur OPSD et sur EXPESIGNO synthétique (réel après accord GAEL), 1 tâche ; < 10 min par run sinon accord | Tests verts ; toutes les métriques et les tests statistiques produits ; une figure ; E3 rapporté ; budget GPU de C3–C4 estimé | à faire |
+| C3 | [P1] Phase 2a : tous les adaptateurs du noyau P1 (modèles et datasets validés) passent la mini-tâche → **Gate 2** | C2 (Gate 1) | /spec par famille ou lot, /pipeline | CPU local + quelques heures GPU de test (< 2 % du plafond) | Chaque adaptateur passe le test de cohérence sur la mini-tâche ou a une raison d'absence écrite ; scripts SLURM générés et testés sur un job court | à faire |
+| C4 | [P1] Phase 2b : campagne Jean Zay (relecture `reviewer-programme` avant lancement) (niveau 1 puis niveau 2 selon le budget) | C3 (Gate 2), accord sur le budget | /spec (config de campagne), /pipeline (exécution) | ≤ plafond GPU (H3), estimation validée au Gate 1 et revue au Gate 2 | Toutes les cellules du niveau 1 présentes ou documentées ; prévisions brutes et métriques en Parquet avec métadonnées | à faire |
+| C5 | [P1] Phase 3 : analyse et rapport | C4 | /analyse, /spec (script de figures), /pipeline | CPU (recalcul des métriques) | `docs/benchmark_report.md` ; figures regénérées par un script unique ; E4 à E12 statués ; définition du « terminé » (mission §8) remplie | à faire |
+| C6 | **[P2, planifié, non engagé]** Extension : Liander, FeederBW, extensions, modèles de diversité, axe de taille, E12 → gate d'ouverture | C5 (résultats P1) et décision de l'utilisateur | /research complémentaires si besoin, /spec, /pipeline, /analyse | à estimer après le Gate 1 ; plafond de 1 500 h H100 partagé avec P1 | Défini à l'ouverture : mise à jour du plan (v4), relecture `reviewer-programme`, validation de l'utilisateur | non lancé |
 
 ### C0 — Phase 0 : inventaire et faisabilité (aucun code de benchmark)
 - Décisions attendues au **Gate 0** (par l'utilisateur) :
@@ -299,8 +361,8 @@ Détail des questions : `docs/phase0_inventory.md` §8.
 ### C3 — Phase 2a : tous les adaptateurs sur la mini-tâche
 - Décision attendue : liste définitive des modèles et datasets qui entrent dans la campagne → Gate 2.
 - Inputs pré-rédigés :
-  - quatre lots, chacun avec un point d'étape présenté à l'utilisateur : (a) modèles du noyau ; (b) diversité et
-    optionnels ; (c) datasets ; (d) covariables, agrégats et SLURM ;
+  - lots, chacun avec un point d'étape présenté à l'utilisateur : (a) modèles du noyau P1 ; (b) diversité et optionnels
+    **[reporté en C6]** ; (c) datasets (OPSD et EXPESIGNO) ; (d) covariables, agrégats et SLURM ;
   - `/spec` par lot (un environnement isolé par famille si conflit) ;
   - régimes de covariables, tailles, balayage de contexte, agrégations : implémentés et testés sur la mini-tâche ;
   - test de cohérence par modèle : sortie de forme correcte, quantiles ordonnés, pas de fuite (test qui perturbe les données postérieures à l'origine et vérifie que la prévision ne change pas), **invariance de la prévision univariée à la composition du batch**, skill fini et plausible ; tableau des réglages d'inférence appliqué ;
@@ -324,6 +386,18 @@ Détail des questions : `docs/phase0_inventory.md` §8.
   dataset systématiques, puissance du Friedman global déclarée, tableau de contamination, licences (TimesFM-3), limites et
   menaces sur la validité.
 - Critère de sortie : définition du « terminé » de la mission (§8) remplie ; liste des hypothèses vide ou acceptée.
+- Résultat :
+
+### C6 — [P2] Extension (planifiée, non engagée)
+- Lancement : **seulement après les résultats de P1** (C5) et sur décision de l'utilisateur ; ce plan ne contient aucun engagement
+  de calcul ni de budget pour C6.
+- Périmètre prévu : datasets (Liander 2024 candidat A avec protocole à un an et sans holdout saisonnier pour les baselines
+  entraînées ; FeederBW obligatoire ; extensions retenues au Gate 0) ; modèles de diversité et optionnels (TS-ICL, Timestral) ;
+  axe de taille (Q2a, E6) ; contrôle avant / après E12 (Chronos-3 × FeederBW, saison contre saison ; couples conditionnels sur la
+  borne de GiftEvalPretrain) avec le groupe contaminé LCL + Electricity UCI ; classement global Friedman + Nemenyi.
+- Entrées disponibles : `docs/phase0_inventory.md` et les notes `notes/tsfm-zs-*.md` (fiches, réglages, contamination).
+- Avant lancement : décisions de l'utilisateur (gate d'ouverture), mise à jour du plan (v4) avec relecture
+  `reviewer-programme`, budget estimé sur les mesures réelles de P1.
 - Résultat :
 
 ## 7. Budget et risques
@@ -391,6 +465,7 @@ Détail des questions : `docs/phase0_inventory.md` §8.
 | v2 | 2026-12-16 | H1 (protocole OPSD reconstruit déclaré), H2 (dépôt `tsfm-energy-data`, accord GAEL, EXPESIGNO synthétique), H7 levé (chronologie des alertes, origine J 00:00), placebo groupe Contrôle (E7c-placebo), alignement NWP ECMWF ; annexe D | Compléments de l'utilisateur | non |
 | v2.1 | 2026-12-16 | Corrections de la vérification ciblée tour 2 (voir §8) | Relecture | **oui** (2026-12-16), annexe C comprise ; réponses : cible OPSD, affectation aléatoire, exclusions par critère déclaré (H10), météo observée à évaluer au Gate 1 (H9), Q-G0-1 à Q-G0-8 défauts acceptés ; H8 non tranché |
 | v2.2 | 2026-12-17 | Décisions du Gate 0 (voir « Gate 0 — décisions ») ; H5, H6 levés ; H8, H9 ouverts ; δ du placebo : procédure fixée (plafond simulé, moitié), valeur à calculer | Gate 0 | **oui** (2026-12-17) |
+| v3 | 2026-12-17 | Recadrage en deux périmètres (§0) : P1 engagé (C0 à C5), P2 planifié non engagé (C6) ; relecture `reviewer-programme` limitée à avant le Gate 2 et avant C4 ; H11 | Demande de l'utilisateur, méthodologie inchangée | **à valider** |
 
 ## Annexe A — Demande d'origine (recopiée telle quelle)
 
