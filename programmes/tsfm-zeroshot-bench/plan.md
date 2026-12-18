@@ -187,7 +187,7 @@ Réutilisés par `/spec` : ne pas reposer ces questions.
 | H4 | Échéance | Pas d'échéance dure | Aucun ordre de coupe déclenché par le calendrier |
 | H5 | Définition du NRMSE (moyenne de la cible sur la fenêtre de test ; version étendue) | Défaut du §5 de la mission | À valider au Gate 0 (fiche « métriques » de C0) |
 | H6 | Stockage des prévisions brutes Parquet (hors dépôt ; emplacement local et Jean Zay) | Hors dépôt, emplacement à fixer | Le livrable 4 et la définition du « terminé » en dépendent ; à trancher avant C1 (Q-G0-7) |
-| H8 | Stockage d'EXPESIGNO sur GitHub couvert par l'accord GAEL ? | **Non tranché** (réponse du 2026-12-16 laissée en choix [A]/[B]) → fichiers bruts EXPESIGNO **non lus** ; harness sur OPSD et EXPESIGNO synthétique | Si [B] : nouveau dépôt sans `expesigno/`, contrôle SHA256SUMS refait avant usage |
+| H8 | Stockage d'EXPESIGNO sur GitHub couvert par l'accord GAEL ? | **Levé le 2026-12-18 : option [A].** Les responsables ont donné leur accord pour le stockage sur GitHub ; dépôt `tsfm-energy-data` conservé, privé. Les fichiers bruts restent **non lus jusqu'à la fin de la spec du squelette** (consigne de l'utilisateur) ; ensuite lisibles dans `tsfm-energy-data`, sans copie ailleurs, dans un log ou un rapport partageable. Contrôle SHA256SUMS déjà fait (20/20) | Plus de blocage du réel EXPESIGNO ; reste l'interdiction de toute copie hors du dépôt de données |
 | H9 | Météo ECMWF : emplacement et conditions d'accès MARS (réponse laissée « à compléter ») ; météo observée | Évaluer au Gate 1 les stations horaires Météo-France (données ouvertes) et ERA5 (Copernicus) | Régime 2 EXPESIGNO non spécifiable avant le Gate 1 |
 | H10 | Exclusion de foyers EXPESIGNO | Liste du working paper non publiée, **ne pas la reconstituer** : critère déclaré à l'avance (seuil de couverture), effectif obtenu rapporté à côté des 165 du papier (indice : 78 Contrôle, 87 Engagement) | Fixé dans la spec C2 |
 | H7 | Horodatage d'émission des alertes DR | **Levé** : SMS à J−1 19:00–19:30 ; 27 alertes (21 orange 18:00–20:00, 6 vertes 12:00–15:00, jours ouvrés) ; seul le groupe Engagement les a reçues | Origine J 00:00 locale : covariable ex ante ; origine < J−1 19:30 : oracle |
@@ -301,10 +301,36 @@ Détail des questions : `docs/phase0_inventory.md` §8.
     - Limite déclarée : le coefficient vient du working paper, c'est-à-dire des **mêmes foyers que ceux prévus** pour le
       benchmark (165 foyers, jeu EXPESIGNO). δ n'est donc pas indépendant des données évaluées ; il est fixé sur une
       simulation, pas sur leurs séries.
+    - **Fenêtre verte : deux sources, vérifiées le 2026-12-18.** (i) **12 h–15 h** : texte du SMS (working paper §3.1, p. 5–6),
+      document de conception (`expesigno-design-full-english.pdf`), diapositives du terrain et tableaux d'engagements ;
+      l'analyse « 12 am to 15 pm » du §4.1.1 (p. 11) ; le profilage du fichier des alertes (`NOTES_expesigno.md`, sans relecture
+      du fichier brut à ce stade) donne la même fenêtre. (ii) **12 h–17 h** : seulement les en-têtes de colonnes des Tables 3
+      et 4 (« 12 am to 5 pm ») ; le texte du même papier dit 15 h : incohérence interne du papier, non expliquée. **Usage retenu :**
+      la fenêtre **annoncée, 12 h–15 h**, définit la covariable DR et les fenêtres d'évaluation ; **12 h–17 h** n'est qu'une
+      étiquette de la régression du papier (effet vert +0,171, exploratoire) et ne sert à aucune évaluation. Orange : 18 h–20 h
+      partout, sans écart.
     - Hypothèses de bruit de la simulation : **à écrire ici**, avec le jeu synthétique du tracer bullet, avant tout calcul de
       δ. Elles ne sont pas fixées aujourd'hui (le jeu synthétique n'existe pas encore : spec C2) ; aucune valeur
       n'est supposée en attendant. Le plafond dépend directement de ces choix.
     - Statut : **δ non calculé** (en attente de la spec C2 et de la simulation).
+
+    **Pré-enregistrement du 2026-12-18 (avant tout calcul de δ).**
+    - **Scénario de référence : bruit ×1** (valeurs provisoires ci-dessous). δ est calculé aussi pour **×0,5** et **×2**,
+      rapportés comme sensibilités ; le δ retenu pour E7c est celui de ×1. Aucun autre scénario ne sera ajouté ni
+      choisi après avoir vu les résultats.
+    - « Bruit ×k » multiplie les trois écarts-types de bruit (niveau foyer, AR(1), bruit blanc) par k ; le coefficient AR φ, le facteur week-end et
+      l'amplitude de la saison ne changent pas.
+    - **Valeurs provisoires « à valider »** : σ niveau foyer = 0,5 ; AR(1) φ = 0,6 et σ = 0,25 ; bruit blanc σ = 0,15 ;
+      week-end ×1,1 ; saison 20 %. Lecture retenue pour σ de l'AR(1) : écart-type **stationnaire** de la composante
+      (l'innovation vaut σ·√(1−φ²)) : hypothèse à valider.
+    - **Ancrage dans le working paper** (Table 2, p. 11 du PDF ; consommation mensuelle de septembre 2019) : moyenne 255,16
+      (Contrôle) et 247,65 (Traités) kWh, écart-type 240,40 et 211,10 entre foyers. Cela donne un niveau moyen d'environ 350 W
+      (≈ 250 kWh / 720 h) et un coefficient de variation de 0,94 et 0,85 entre foyers, soit un σ de loi lognormale de **0,80
+      et 0,74** (σ = √ln(1 + CV²)). Le σ niveau foyer provisoire de 0,5 est donc **inférieur** à l'ancrage ; le scénario
+      ×2 (σ = 1,0) encadre cette valeur, ×1 ne l'atteint pas. Ces écarts-types portent sur un mois, chauffage compris, pas
+      sur une charge de 30 min. **Aucun autre paramètre de bruit (AR, bruit blanc, week-end, saison) n'a de statistique
+      descriptive dans le papier** : ils restent provisoires, non ancrés.
+    - Le niveau moyen du jeu synthétique est fixé à 347 W (= 250 kWh / 720 h, ancrage ci-dessus).
 13. Prévisions brutes hors dépôt (`$WORK` / `DATA_ROOT`) : défaut accepté (H6 levé).
 14. EXPESIGNO : **[A] / [B] non choisi** (réponse laissée telle quelle) → H8 reste ouvert, fichiers bruts toujours non lus.
 15. ECMWF : « [emplacement, conditions d'accès MARS] » laissé en blanc → H9 reste ouvert (requis au Gate 1).
