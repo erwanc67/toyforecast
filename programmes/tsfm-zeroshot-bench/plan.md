@@ -351,7 +351,7 @@ Détail des questions : `docs/phase0_inventory.md` §8.
 - Résultat :
   - [x] Dépôt `erwanc67/tsfm-energy-bench` créé par l'utilisateur (privé), attaché et cloné (2026-12-17).
   - [x] Configuration `.claude/` copiée et adaptée (annexe C) : PR [erwanc67/tsfm-energy-bench#1](https://github.com/erwanc67/tsfm-energy-bench/pull/1). Le push direct sur `main` demandé d'abord a été refusé par `guard_git.py` ; l'utilisateur a choisi branche + PR.
-  - [ ] `/spec` du squelette (paquet, schéma, adaptateur, dépendances du socle, tests du hook git) : à lancer.
+  - [x] `/spec` du squelette rédigée (2026-12-18) : `specs/squelette.md`, statut **brouillon**, PR [erwanc67/tsfm-energy-bench#2](https://github.com/erwanc67/tsfm-energy-bench/pull/2). 6 tâches ; 8 hypothèses à valider (H-S1 à H-S8). Pas de `/pipeline` avant validation.
   - [ ] Critère de sortie (hook testé, tests verts) : non atteint.
 
 ### C2 — Phase 1 : tracer bullet
